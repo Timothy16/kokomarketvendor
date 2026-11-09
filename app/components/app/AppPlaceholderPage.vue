@@ -10,7 +10,6 @@ const props = withDefaults(
   { backTo: '', backLabel: '', embedded: false },
 )
 useSeoMeta({ title: () => `${props.title} · Koko Market for Business` })
-if (props.embedded) useVendorTitle(() => props.title)
 </script>
 
 <!-- Stand-in for pages that are not designed yet, so links don't 404. -->

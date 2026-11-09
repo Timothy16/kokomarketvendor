@@ -5,7 +5,16 @@ import type { BankAccount, KesMethod, PayoutAccountDraft } from '~/composables/u
  * Currency (KES / NGN) and the "Pay to" card with its Change panel.
  * Used on the registration Payout step and in "Add a shop" for a different account.
  */
-const props = withDefaults(defineProps<{ id: string, ownerName?: string, error?: string }>(), { ownerName: '', error: '' })
+const props = withDefaults(
+  defineProps<{
+    id: string
+    ownerName?: string
+    error?: string
+    /** In narrow places (the shop panel) the currency cards share the full width. */
+    narrow?: boolean
+  }>(),
+  { ownerName: '', error: '', narrow: false },
+)
 
 const model = defineModel<PayoutAccountDraft>({ required: true })
 const panelOpen = ref(false)
@@ -22,7 +31,10 @@ function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBa
       <legend class="mb-[7px] text-label leading-[normal] text-ink">
         Currency
       </legend>
-      <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div
+        class="grid grid-cols-2 gap-3"
+        :class="{ 'sm:grid-cols-3': !narrow }"
+      >
         <RegisterRadioCard
           v-for="currency in CURRENCIES"
           :key="currency.code"
@@ -32,7 +44,10 @@ function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBa
           :indicator="false"
           class="h-14"
         >
-          <BaseFlag :country="currency.country" />
+          <BaseFlag
+            :country="currency.country"
+            class="shrink-0"
+          />
           <span class="text-[15px] font-bold text-ink">{{ currency.code }}</span>
           <span class="ml-auto truncate text-caption text-soft">{{ currency.name }}</span>
         </RegisterRadioCard>

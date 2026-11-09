@@ -9,7 +9,8 @@ function viewShop(id: string, to = '/dashboard') {
 }
 
 const linkClass = 'rounded-sm text-[15px] font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500'
-const th = 'h-[46px] px-4 text-left align-middle text-table-head uppercase text-faint first:pl-6 last:pr-6'
+// Not `text-table-head`: that name is also a colour token (#F7FAF8), which would make the text invisible.
+const th = 'h-[46px] px-4 text-left align-middle text-xs font-bold uppercase tracking-[0.03em] text-faint first:pl-6 last:pr-6'
 const td = 'px-4 align-middle first:pl-6 last:pr-6'
 </script>
 

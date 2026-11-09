@@ -4,8 +4,8 @@ import type { VendorShop } from '~/composables/useVendorAccount'
 definePageMeta({
   layout: 'vendor',
   topbarAction: { label: 'Add a shop', to: '/shops?add=1' },
+  vendorTitle: 'Shops',
 })
-useVendorTitle('Shops')
 useSeoMeta({ title: 'Shops · Koko Market for Business' })
 
 const route = useRoute()

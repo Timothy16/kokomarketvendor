@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'vendor' })
+definePageMeta({ layout: 'vendor', vendorTitle: 'Earnings' })
 </script>
 
 <template>

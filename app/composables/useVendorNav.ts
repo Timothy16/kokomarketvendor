@@ -85,13 +85,14 @@ export function useVendorNav() {
   return { items, isActive, reviewTag, ordersStatus, alertsLabel }
 }
 
-/** Title shown in the vendor top bar; each page sets its own. */
-export function useVendorTitle(title?: MaybeRefOrGetter<string>) {
-  const state = useState('vendor-title', () => '')
-  if (title !== undefined) {
-    watchEffect(() => {
-      state.value = toValue(title)
-    })
-  }
-  return state
+/**
+ * Title shown in the vendor top bar, from the page's `definePageMeta({ vendorTitle })`.
+ * Read from route meta (not set from page setup) so the server renders it before the page.
+ */
+export function useVendorTitle() {
+  const route = useRoute()
+  return computed(() => {
+    const title = route.meta.vendorTitle
+    return typeof title === 'function' ? title() : title ?? ''
+  })
 }

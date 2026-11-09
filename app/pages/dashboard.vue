@@ -1,12 +1,16 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'vendor' })
+definePageMeta({
+  layout: 'vendor',
+  vendorTitle: () => {
+    const { account, isApproved } = useVendorAccount()
+    const name = firstName(account.value.ownerName)
+    return isApproved.value ? `${greeting()}, ${name}` : `Welcome, ${name}`
+  },
+})
 
 const { account, firstShop, isApproved } = useVendorAccount()
 const { reviewSteps } = useShopSetup(firstShop)
 
-const name = computed(() => firstName(account.value.ownerName))
-const title = computed(() => (isApproved.value ? `${greeting()}, ${name.value}` : `Welcome, ${name.value}`))
-useVendorTitle(title)
 useSeoMeta({ title: 'Overview · Koko Market for Business' })
 
 // Problem states have their own pages for now.

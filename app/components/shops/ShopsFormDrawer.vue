@@ -267,6 +267,7 @@ async function onSave() {
         <RegisterPayoutAccount
           id="shop-form-account"
           v-model="form.account"
+          narrow
           :owner-name="account.ownerName"
           :error="errors.payTo"
         />

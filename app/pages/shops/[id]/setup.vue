@@ -1,20 +1,26 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'vendor' })
+definePageMeta({
+  layout: 'vendor',
+  vendorTitle: () => {
+    const name = useVendorAccount().shops.value.find(s => s.id === useRoute().params.id)?.name
+    return `Set up ${name ?? 'shop'}`
+  },
+  // Working on one shop: select it before anything renders, so the switcher matches on the server too.
+  middleware: [(to) => {
+    const { shops, selectShop } = useVendorAccount()
+    const id = String(to.params.id)
+    if (!shops.value.some(s => s.id === id)) {
+      return abortNavigation(createError({ statusCode: 404, statusMessage: 'Shop not found' }))
+    }
+    selectShop(id)
+  }],
+})
 
 const route = useRoute()
-const { shops, selectShop } = useVendorAccount()
+const { shops } = useVendorAccount()
 const shop = computed(() => shops.value.find(s => s.id === route.params.id))
 
-if (!shop.value) {
-  throw createError({ statusCode: 404, statusMessage: 'Shop not found' })
-}
-
-// Working on one shop: the switcher follows it.
-selectShop(shop.value.id)
-
-const title = computed(() => `Set up ${shop.value?.name ?? 'shop'}`)
-useVendorTitle(title)
-useSeoMeta({ title: () => `${title.value} · Koko Market for Business` })
+useSeoMeta({ title: () => `Set up ${shop.value?.name ?? 'shop'} · Koko Market for Business` })
 </script>
 
 <template>
