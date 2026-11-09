@@ -10,39 +10,40 @@ const currentStep = computed(() => REGISTER_STEPS[currentIndex.value]!)
 <template>
   <nav aria-label="Registration progress">
     <!-- Full stepper: wide screens -->
-    <ol class="hidden items-center gap-3 xl:flex">
+    <ol class="hidden items-center xl:flex">
       <li
         v-for="(step, i) in REGISTER_STEPS"
         :key="step.key"
-        class="flex items-center gap-3"
+        class="flex items-center"
+        :class="{ 'flex-1': i > 0 }"
       >
         <span
           v-if="i > 0"
-          class="h-0.5 w-[18px] rounded-full"
+          class="mx-2 h-0.5 min-w-3 flex-1 rounded-full"
           :class="i <= currentIndex ? 'bg-g-500' : 'bg-line'"
           aria-hidden="true"
         />
         <span
-          class="flex items-center gap-[9px]"
+          class="flex items-center gap-2"
           :aria-current="i === currentIndex ? 'step' : undefined"
         >
           <span
-            class="grid size-7 place-items-center rounded-full border text-caption font-bold leading-none"
+            class="grid size-[26px] shrink-0 place-items-center rounded-full text-xs font-bold leading-none"
             :class="i < currentIndex
-              ? 'border-g-500 bg-g-500 text-white'
+              ? 'bg-g-500 text-white'
               : i === currentIndex
-                ? 'border-g-500 bg-g-50 text-g-700'
-                : 'border-field text-faint'"
+                ? 'border-[1.5px] border-g-500 bg-surface text-g-700'
+                : 'border-[1.5px] border-field bg-surface text-faint'"
           >
             <IconCheck
               v-if="i < currentIndex"
-              :size="13"
+              :size="12"
             />
             <span v-else>{{ i + 1 }}</span>
           </span>
           <span
-            class="text-table font-semibold leading-[normal]"
-            :class="i < currentIndex ? 'text-ink' : i === currentIndex ? 'text-g-700' : 'text-faint'"
+            class="whitespace-nowrap text-label leading-[normal]"
+            :class="i < currentIndex ? 'text-ink' : i === currentIndex ? 'text-g-700' : 'font-medium text-faint'"
           >
             {{ step.label }}
             <span
@@ -61,7 +62,7 @@ const currentStep = computed(() => REGISTER_STEPS[currentIndex.value]!)
         <span class="text-g-700">{{ currentStep.label }}</span>
       </p>
       <div
-        class="mt-2.5 grid grid-cols-5 gap-[5px]"
+        class="mt-2.5 grid grid-cols-6 gap-[5px]"
         aria-hidden="true"
       >
         <span

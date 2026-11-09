@@ -34,7 +34,7 @@ withDefaults(
     <slot />
     <div
       v-if="$slots.actions"
-      class="mt-6 grid gap-3 sm:grid-cols-2"
+      class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2"
     >
       <slot name="actions" />
     </div>

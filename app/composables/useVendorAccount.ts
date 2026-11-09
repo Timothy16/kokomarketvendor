@@ -6,29 +6,46 @@ export interface TrackerStep {
   state: 'done' | 'current' | 'upcoming'
 }
 
+export type AccountStatus = 'needs-action' | 'in-review' | 'approved' | 'not-approved' | 'suspended' | 'live'
+
 export interface VendorAccount {
-  storeName: string
-  ownerFirstName: string
+  brandName: string
+  /** The first shop. More shops come later from the Shops page. */
+  shopName: string
+  ownerName: string
   /** ISO time the application was submitted. */
   submittedAt: string
   logoUrl: string
-  status: 'needs-action' | 'in-review' | 'not-approved' | 'suspended' | 'live'
+  status: AccountStatus
   /** Why the store was not approved or was suspended. */
   reason: string
   /** Orders linked to a suspension, if any. */
   flaggedOrderCount: number
-  documents: Record<Exclude<DocumentKey, 'permit'>, DocumentState>
-  /** Go-live checklist shown once the store is approved. */
+  documents: Record<DocumentKey, DocumentState>
+  /** Shop set-up tasks shown on the dashboard. */
   setup: {
     menuItemCount: number
-    menuReviewed: boolean
     openingHours: string
-    deliverySet: boolean
-    alertsConnected: boolean
+    /** WhatsApp numbers that receive new orders (up to 2). */
+    staffNumbers: string[]
+    /** Packaging fee in KSh; null until set. */
+    packagingFee: number | null
+    documentsUploaded: number
+    documentsTotal: number
+    photosAdded: boolean
+    contactsVerified: boolean
   }
 }
 
 const checked = (): DocumentState => ({ status: 'uploaded', fileName: '', sizeLabel: '', progress: 100, message: '' })
+
+/** First name plus last initial: "Adaeze O." */
+export const shortName = (fullName: string) => {
+  const [first = '', ...rest] = fullName.trim().split(/\s+/)
+  const last = rest.at(-1)
+  return last ? `${first} ${last[0]!.toUpperCase()}.` : first
+}
+export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? ''
 
 /**
  * The signed-in vendor's account and review status.
@@ -37,16 +54,17 @@ const checked = (): DocumentState => ({ status: 'uploaded', fileName: '', sizeLa
 export function useVendorAccount() {
   // TODO: connect API: load the signed-in vendor's account.
   const account = useState<VendorAccount>('vendor-account', () => ({
-    storeName: 'Kitchenette Nairobi',
-    ownerFirstName: 'Adaeze',
+    brandName: 'Kitchenette',
+    shopName: 'Kitchenette Kilimani',
+    ownerName: 'Adaeze Okafor',
     submittedAt: '2026-11-04T07:42:00.000Z',
     logoUrl: '',
-    status: 'needs-action',
+    status: 'in-review',
     reason: '',
     flaggedOrderCount: 3,
     documents: {
       registration: checked(),
-      kra: {
+      tax: {
         status: 'rejected',
         fileName: 'KRA_PIN.jpg',
         sizeLabel: '',
@@ -57,30 +75,50 @@ export function useVendorAccount() {
       food: checked(),
     },
     setup: {
-      menuItemCount: 24,
-      menuReviewed: true,
-      openingHours: 'Mon–Sun · 10:00 AM – 10:00 PM',
-      deliverySet: false,
-      alertsConnected: false,
+      menuItemCount: 0,
+      openingHours: '',
+      staffNumbers: [],
+      packagingFee: null,
+      documentsUploaded: 1,
+      documentsTotal: 4,
+      photosAdded: true,
+      contactsVerified: true,
     },
   }))
 
-  /** Called after "Submit application": moves the account into review. */
-  function markSubmitted(details: { storeName: string, ownerName: string, logoUrl?: string }) {
-    Object.assign(account.value, {
+  /** Called after "Submit for review": moves the account into review. */
+  function markSubmitted(details: {
+    brandName: string
+    shopName: string
+    ownerName: string
+    logoUrl?: string
+    photosAdded: boolean
+    documentsUploaded: number
+  }) {
+    const a = account.value
+    Object.assign(a, {
       status: 'in-review',
-      storeName: details.storeName || account.value.storeName,
-      ownerFirstName: details.ownerName.trim().split(/\s+/)[0] || account.value.ownerFirstName,
-      logoUrl: details.logoUrl ?? account.value.logoUrl,
+      brandName: details.brandName.trim() || a.brandName,
+      shopName: details.shopName.trim() || a.shopName,
+      ownerName: details.ownerName.trim() || a.ownerName,
+      logoUrl: details.logoUrl ?? '',
       submittedAt: new Date().toISOString(),
+    })
+    Object.assign(a.setup, {
+      menuItemCount: 0,
+      openingHours: '',
+      staffNumbers: [],
+      packagingFee: null,
+      documentsUploaded: details.documentsUploaded,
+      photosAdded: details.photosAdded,
+      contactsVerified: true,
     })
   }
 
   async function goLive() {
-    // TODO: connect API: publish the store.
+    // TODO: connect API: publish the shop.
     await new Promise(resolve => setTimeout(resolve, 800))
     account.value.status = 'live'
-    await navigateTo('/dashboard')
   }
 
   async function logOut() {

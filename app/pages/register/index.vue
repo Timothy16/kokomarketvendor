@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'auth' })
 useSeoMeta({
-  title: 'Create your store account · Koko Market for Business',
+  title: 'Create your account · Koko Market for Business',
   description: 'Register your restaurant or foodstuff shop on Koko Market.',
 })
 
@@ -26,8 +26,11 @@ async function onSubmit() {
     return
   }
   pending.value = true
+  // New details mean new codes, so both have to be verified again.
+  account.value.phoneVerified = false
+  account.value.emailVerified = false
   try {
-    // TODO: connect API: create the account and send the verification code.
+    // TODO: connect API: create the account and send codes to the phone (SMS) and email.
     await new Promise(resolve => setTimeout(resolve, 700))
     await navigateTo('/register/verify')
   }
@@ -40,13 +43,13 @@ async function onSubmit() {
 <template>
   <RegisterShell
     step="account"
-    title="Create your store account"
-    subtitle="This is the login for your store. You can share it with staff you trust."
+    title="Create your account"
+    subtitle="This is the login for your business. You can share it with staff you trust."
     :loading="pending"
     @submit="onSubmit"
   >
     <div class="flex flex-col gap-4">
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <BaseInput
           id="account-ownerName"
           v-model="account.ownerName"
@@ -105,6 +108,9 @@ async function onSubmit() {
           class="rounded-sm font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
         >privacy policy</NuxtLink>.
       </BaseCheckbox>
+      <BaseNote>
+        Next, we'll send a code to your phone and email to check they're yours.
+      </BaseNote>
     </div>
   </RegisterShell>
 </template>

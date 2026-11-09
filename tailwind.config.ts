@@ -96,6 +96,7 @@ export default <Partial<Config>>{
         topbar: '76px',
         drawer: '520px',
         'auth-panel': '560px',
+        'auth-form': '624px',    // registration form column (6-step stepper)
         status: '720px',
       },
 

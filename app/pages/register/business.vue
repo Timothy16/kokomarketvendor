@@ -8,6 +8,10 @@ const business = computed(() => state.value.business)
 const errors = ref<Record<string, string>>({})
 const submitted = ref(false)
 
+const pickedBoth = computed(() =>
+  business.value.sells.includes('restaurant') && business.value.sells.includes('groceries'),
+)
+
 watch(business, () => {
   if (submitted.value) errors.value = validateBusiness()
 }, { deep: true })
@@ -28,23 +32,52 @@ async function onSubmit() {
   <RegisterShell
     step="business"
     title="Tell us about your business"
-    subtitle="Customers see this on your store page."
-    back-to="/register"
+    subtitle="You'll add your shop locations in the next step."
+    back-to="/register/verify"
     @submit="onSubmit"
   >
     <div class="flex flex-col gap-4">
-      <fieldset>
-        <legend class="mb-[7px] text-label leading-[normal] text-ink">
-          What do you sell?
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <BaseInput
+          id="business-brandName"
+          v-model="business.brandName"
+          label="Brand name"
+          autocomplete="organization"
+          :error="errors.brandName"
+        />
+        <BaseSelect
+          id="business-country"
+          v-model="business.country"
+          label="Country registered in"
+          :options="COUNTRIES"
+          :error="errors.country"
+        >
+          <template #leading>
+            <BaseFlag :country="business.country" />
+          </template>
+        </BaseSelect>
+      </div>
+
+      <BaseInput
+        id="business-registeredName"
+        v-model="business.registeredName"
+        label="Registered business name"
+        optional
+        autocomplete="off"
+      />
+
+      <fieldset class="mt-1">
+        <legend class="mb-2.5 text-label leading-[normal] text-ink">
+          What do you sell? <span class="font-normal text-soft">Pick all that apply</span>
         </legend>
         <div
-          id="business-type"
-          class="grid gap-3 sm:grid-cols-3"
+          id="business-sells"
+          class="grid grid-cols-1 gap-3 sm:grid-cols-3"
           tabindex="-1"
+          :aria-describedby="errors.sells ? 'business-sells-error' : undefined"
         >
           <RegisterChoiceCard
-            v-model="business.type"
-            name="store-type"
+            v-model="business.sells"
             value="restaurant"
             title="Restaurant"
             description="Cooked meals"
@@ -54,10 +87,9 @@ async function onSubmit() {
             </template>
           </RegisterChoiceCard>
           <RegisterChoiceCard
-            v-model="business.type"
-            name="store-type"
+            v-model="business.sells"
             value="groceries"
-            title="Groceries & Minimart"
+            title="Groceries"
             description="Foodstuff, drinks"
           >
             <template #icon>
@@ -65,8 +97,7 @@ async function onSubmit() {
             </template>
           </RegisterChoiceCard>
           <RegisterChoiceCard
-            v-model="business.type"
-            name="store-type"
+            v-model="business.sells"
             value="liquor"
             title="Liquor"
             description="Licence needed"
@@ -79,58 +110,17 @@ async function onSubmit() {
           </RegisterChoiceCard>
         </div>
         <p
-          v-if="errors.type"
+          v-if="errors.sells"
+          id="business-sells-error"
           class="mt-1.5 text-caption text-danger"
         >
-          {{ errors.type }}
+          {{ errors.sells }}
         </p>
       </fieldset>
 
-      <div class="grid gap-4 sm:grid-cols-2">
-        <BaseInput
-          id="business-name"
-          v-model="business.name"
-          label="Business name"
-          autocomplete="organization"
-          :error="errors.name"
-        />
-        <BaseSelect
-          id="business-area"
-          v-model="business.area"
-          label="Area"
-          placeholder="Choose your area"
-          :options="NAIROBI_AREAS"
-          :error="errors.area"
-        />
-      </div>
-
-      <BaseInput
-        id="business-address"
-        v-model="business.address"
-        label="Street address"
-        autocomplete="street-address"
-        placeholder="Road, building and a landmark"
-        :error="errors.address"
-      />
-
-      <fieldset>
-        <legend class="mb-[7px] text-label leading-[normal] text-ink">
-          Logo and cover photo
-        </legend>
-        <div class="grid grid-cols-[minmax(0,172fr)_minmax(0,376fr)] gap-3">
-          <RegisterImageUpload
-            id="business-logo"
-            v-model="business.logo"
-            label="Logo"
-          />
-          <RegisterImageUpload
-            id="business-cover"
-            v-model="business.cover"
-            label="Cover photo"
-            hint="1200 × 600"
-          />
-        </div>
-      </fieldset>
+      <BaseNote v-if="pickedBoth">
+        You picked both. When you add an item to your menu, we'll ask if it's a meal or a grocery item.
+      </BaseNote>
     </div>
   </RegisterShell>
 </template>

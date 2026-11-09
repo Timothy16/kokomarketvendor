@@ -22,6 +22,19 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/main.css'],
 
+  runtimeConfig: {
+    public: {
+      // Set NUXT_PUBLIC_MAPTILER_KEY in .env. Restrict the key to your domains in the MapTiler dashboard.
+      maptilerKey: '',
+    },
+  },
+
+  // The dashboard replaced these status pages.
+  routeRules: {
+    '/account/review': { redirect: '/dashboard' },
+    '/account/setup': { redirect: '/dashboard' },
+  },
+
   compatibilityDate: '2025-07-15',
 
   postcss: {

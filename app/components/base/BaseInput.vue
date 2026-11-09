@@ -10,11 +10,14 @@ const props = withDefaults(
     type?: InputTypeHTMLAttribute
     error?: string
     hint?: string
+    /** Shows a grey "Optional" tag next to the label. */
+    optional?: boolean
   }>(),
   {
     type: 'text',
     error: '',
     hint: '',
+    optional: false,
   },
 )
 
@@ -43,8 +46,14 @@ defineExpose({ focus: () => input.value?.focus() })
   <div>
     <label
       :for="id"
-      class="mb-[7px] block text-label leading-[normal] text-ink"
-    >{{ label }}</label>
+      class="mb-[7px] flex items-center gap-2 text-label leading-[normal] text-ink"
+    >
+      {{ label }}
+      <BaseTag
+        v-if="optional"
+        size="sm"
+      >Optional</BaseTag>
+    </label>
     <div class="relative">
       <input
         :id="id"

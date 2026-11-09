@@ -2,44 +2,40 @@
 definePageMeta({ layout: 'auth' })
 useSeoMeta({ title: 'Check and submit · Koko Market for Business' })
 
-const { state, requiredDocuments, uploadedRequiredCount } = useRegistration()
-
-const TYPE_LABELS = { 'restaurant': 'Restaurant', 'groceries': 'Groceries & Minimart', 'liquor': 'Liquor', '': '—' } as const
+const { state, documentList, uploadedDocumentCount } = useRegistration()
 const or = (value: string) => value.trim() || '—'
 
 const businessItems = computed(() => {
   const { business, account } = state.value
+  const verified = account.phoneVerified && account.emailVerified
+    ? 'phone and email verified'
+    : account.phoneVerified ? 'phone verified' : ''
   return [
-    { label: 'Name', value: or(business.name) },
-    { label: 'Type', value: TYPE_LABELS[business.type] },
-    { label: 'Address', value: or([business.address.trim(), business.area].filter(Boolean).join(', ')) },
-    {
-      label: 'Owner',
-      value: or([account.ownerName.trim(), account.phone ? formatKenyanMobile(account.phone) : ''].filter(Boolean).join(' · ')),
-    },
+    { label: 'Brand', value: or([business.brandName.trim(), business.country].filter(Boolean).join(' · ')) },
+    { label: 'Sells', value: or(business.sells.map(type => SELL_TYPE_LABELS[type]).join(', ')) },
+    { label: 'Owner', value: or([account.ownerName.trim(), verified].filter(Boolean).join(' · ')) },
+    { label: 'Documents', value: `${uploadedDocumentCount.value} of ${documentList.value.length} added (optional)` },
   ]
 })
 
-const documentItems = computed(() => {
-  const { payout, documents } = state.value
-  const methods = [`M-Pesa${payout.bankIsMain ? '' : ' (main)'}`]
-  if (payout.bank) methods.push(`${payout.bank}${payout.bankIsMain ? ' (main)' : ''}`)
-  return [
-    { label: 'Payout', value: methods.join(' · ') },
-    {
-      label: 'Optional',
-      value: documents.permit.status === 'uploaded' ? 'Business permit added' : 'Business permit not added',
-    },
-  ]
+const payoutLabel = computed(() => {
+  const p = state.value.payout
+  const method = p.currency === 'NGN'
+    ? p.nigerianBank.bank || 'Bank account'
+    : p.kesMethod === 'mpesa' ? 'M-Pesa' : p.kenyanBank.bank || 'Bank account'
+  const frequency = PAYOUT_FREQUENCIES.find(f => f.value === p.frequency)?.title ?? ''
+  return [method, p.currency, frequency].filter(Boolean).join(' · ')
 })
 
-const documentsTitle = computed(() =>
-  `Documents · ${uploadedRequiredCount.value} of ${requiredDocuments.value.length} required`,
-)
+const shopItems = computed(() => [
+  { label: 'Landmark', value: or(state.value.shop.landmark.split(',')[0] ?? '') },
+  { label: 'Payout', value: payoutLabel.value },
+])
 
-// Commission example shown to vendors (5% added on top for customers).
-const COMMISSION_RATE = 0.05
-const examplePrice = 1000
+const shopTitle = computed(() => ['Shop', state.value.shop.name.trim()].filter(Boolean).join(' · '))
+
+// Pricing example: customers pay 5% more for pickup and 10% more for delivery.
+const LISTED_PRICE = 1000
 const formatKsh = (amount: number) => `KSh ${amount.toLocaleString('en-KE')}`
 
 const { markSubmitted } = useVendorAccount()
@@ -61,12 +57,16 @@ async function onSubmit() {
   try {
     // TODO: connect API: submit the application.
     await new Promise(resolve => setTimeout(resolve, 900))
+    const { business, shop, account, documents } = state.value
     markSubmitted({
-      storeName: state.value.business.name,
-      ownerName: state.value.account.ownerName,
-      logoUrl: state.value.business.logo?.previewUrl,
+      brandName: business.brandName,
+      shopName: shop.name,
+      ownerName: account.ownerName,
+      logoUrl: shop.logo?.previewUrl,
+      photosAdded: Boolean(shop.logo && shop.cover),
+      documentsUploaded: Object.values(documents).filter(d => d.status === 'uploaded').length,
     })
-    await navigateTo('/account/review', { replace: true })
+    await navigateTo('/dashboard', { replace: true })
   }
   finally {
     pending.value = false
@@ -78,63 +78,76 @@ async function onSubmit() {
   <RegisterShell
     step="review"
     title="Check and submit"
-    subtitle="We'll review your store in 1–2 working days."
+    subtitle="We'll review your business in 1–2 working days."
     back-to="/register/payout"
-    continue-label="Submit application"
+    continue-label="Submit for review"
     :loading="pending"
     @submit="onSubmit"
   >
-    <div class="flex flex-col gap-3">
+    <div class="flex flex-col gap-3 sm:gap-4">
       <RegisterSummaryCard
         title="Business"
         edit-to="/register/business"
         :items="businessItems"
       />
       <RegisterSummaryCard
-        :title="documentsTitle"
-        edit-to="/register/documents"
-        :items="documentItems"
+        :title="shopTitle"
+        edit-to="/register/shop"
+        :items="shopItems"
       />
 
       <section
-        class="rounded-card bg-g-25 p-4"
-        aria-labelledby="commission-title"
+        class="rounded-card bg-g-50 p-4 sm:px-5 sm:py-[18px]"
+        aria-labelledby="pricing-title"
       >
         <h2
-          id="commission-title"
-          class="text-table font-bold leading-[normal] text-ink"
+          id="pricing-title"
+          class="text-[15px] font-bold leading-[normal] text-g-700"
         >
-          Koko Market commission
+          How pricing works
         </h2>
-        <p class="mt-1 text-xs leading-[1.5] text-soft">
-          You set your prices. Koko Market adds 5% for customers. You always receive your full price.
+        <p class="mt-1 text-caption leading-[1.5] text-ink">
+          You set your prices. Customers pay a little more, and you always receive your full price.
         </p>
-        <ol class="mt-3 grid items-center gap-2 sm:grid-cols-[1fr_auto_1fr_auto_1fr]">
-          <li class="rounded-input bg-surface px-3 py-2.5">
-            <span class="block text-[11px] leading-[normal] text-soft">You list Semovita 1 kg at</span>
-            <span class="mt-0.5 block text-body font-bold leading-[normal] text-ink">{{ formatKsh(examplePrice) }}</span>
+
+        <ol class="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          <li class="col-span-2 rounded-input bg-surface px-3 py-2.5 sm:flex-1">
+            <span class="block text-[11.5px] leading-[1.3] text-soft">You list jollof rice at</span>
+            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-ink">{{ formatKsh(LISTED_PRICE) }}</span>
           </li>
           <li
-            class="hidden text-soft sm:block"
+            class="hidden shrink-0 text-soft sm:block"
             aria-hidden="true"
           >
             <IconArrowRight :size="14" />
           </li>
-          <li class="rounded-input bg-surface px-3 py-2.5">
-            <span class="block text-[11px] leading-[normal] text-soft">Customers see</span>
-            <span class="mt-0.5 block text-body font-bold leading-[normal] text-g-700">{{ formatKsh(examplePrice * (1 + COMMISSION_RATE)) }}</span>
+          <li class="rounded-input bg-surface px-3 py-2.5 sm:flex-1 sm:py-3">
+            <span class="block text-[11.5px] leading-[1.3] text-soft">Pickup customers pay (+5%)</span>
+            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-g-700">{{ formatKsh(LISTED_PRICE * 1.05) }}</span>
+          </li>
+          <li class="rounded-input bg-surface px-3 py-2.5 sm:flex-1 sm:py-3">
+            <span class="block text-[11.5px] leading-[1.3] text-soft">Delivery customers pay (+10%)</span>
+            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-g-700">{{ formatKsh(LISTED_PRICE * 1.1) }}</span>
           </li>
           <li
-            class="hidden text-soft sm:block"
+            class="hidden shrink-0 text-soft sm:block"
             aria-hidden="true"
           >
             <IconArrowRight :size="14" />
           </li>
-          <li class="rounded-input bg-surface px-3 py-2.5">
-            <span class="block text-[11px] leading-[normal] text-soft">You receive</span>
-            <span class="mt-0.5 block text-body font-bold leading-[normal] text-ink">{{ formatKsh(examplePrice) }}</span>
+          <li class="col-span-2 rounded-input bg-surface px-3 py-2.5 sm:flex-1">
+            <span class="block text-[11.5px] leading-[1.3] text-soft">You receive</span>
+            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-ink">{{ formatKsh(LISTED_PRICE) }}</span>
           </li>
         </ol>
+
+        <p class="mt-3.5 flex items-start gap-2 text-caption leading-[1.45] text-ink">
+          <IconBike
+            :size="16"
+            class="mt-px shrink-0 text-g-700"
+          />
+          Koko riders collect and deliver. The delivery fee is paid by the customer to Koko.
+        </p>
       </section>
 
       <BaseCheckbox

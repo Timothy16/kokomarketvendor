@@ -21,7 +21,7 @@ defineProps<{
         Edit
       </NuxtLink>
     </header>
-    <dl class="grid gap-x-6 gap-y-3 px-4 py-3.5 sm:grid-cols-2">
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-3 px-4 py-3.5 sm:grid-cols-2">
       <div
         v-for="item in items"
         :key="item.label"

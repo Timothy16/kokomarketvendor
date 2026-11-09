@@ -1,7 +1,7 @@
 <script setup lang="ts">
+/** Multi-select card ("What do you sell? Pick all that apply"). v-model is the list of picked values. */
 const props = withDefaults(
   defineProps<{
-    name: string
     value: string
     title: string
     description: string
@@ -11,57 +11,58 @@ const props = withDefaults(
   { disabled: false, comingSoon: false },
 )
 
-const model = defineModel<string>({ default: '' })
-const checked = computed(() => model.value === props.value)
+const model = defineModel<string[]>({ default: () => [] })
+const checked = computed(() => model.value.includes(props.value))
 </script>
 
 <template>
   <label
-    class="relative flex gap-3 rounded-card border p-4 transition-colors sm:min-h-[134px] sm:flex-col sm:gap-0 sm:p-[18px]"
+    class="relative flex items-center gap-3 rounded-card border p-4 transition-colors sm:min-h-[112px] sm:flex-col sm:items-start sm:gap-0 sm:px-[18px] sm:pb-4 sm:pt-[18px]"
     :class="[
-      disabled ? 'cursor-not-allowed border-line bg-surface opacity-60' : 'cursor-pointer',
-      !disabled && checked ? 'border-g-500 bg-g-25' : '',
+      disabled ? 'cursor-not-allowed border-line bg-surface' : 'cursor-pointer',
+      !disabled && checked ? 'border-[1.5px] border-g-500 bg-g-25' : '',
       !disabled && !checked ? 'border-line bg-surface hover:border-field' : '',
     ]"
   >
     <input
       v-model="model"
-      type="radio"
-      :name="name"
+      type="checkbox"
       :value="value"
       :disabled="disabled"
       class="peer sr-only"
     >
     <span
       class="grid size-9 shrink-0 place-items-center rounded-sm"
-      :class="checked ? 'bg-g-50 text-g-700' : 'bg-chip text-soft'"
+      :class="disabled ? 'bg-chip text-faint' : 'bg-g-50 text-ink'"
     >
       <slot name="icon" />
     </span>
-    <span class="min-w-0 flex-1 sm:mt-3">
-      <span class="block text-table font-bold leading-[1.3] text-ink">{{ title }}</span>
-      <span class="mt-0.5 block text-xs leading-[1.35] text-soft">{{ description }}</span>
+    <span class="min-w-0 flex-1 sm:mt-auto sm:pt-4">
+      <span
+        class="block text-[15px] font-bold leading-[1.3]"
+        :class="disabled ? 'text-faint' : 'text-ink'"
+      >{{ title }}</span>
+      <span
+        class="mt-0.5 block text-caption leading-[1.35]"
+        :class="disabled ? 'text-faint' : 'text-soft'"
+      >{{ description }}</span>
     </span>
 
-    <!-- Radio indicator, or "Soon" tag for unavailable options -->
     <BaseTag
       v-if="comingSoon"
       tone="warning"
       size="sm"
-      class="absolute right-3 top-3"
+      class="sm:absolute sm:right-3 sm:top-3"
     >
-      Soon
+      Coming soon
     </BaseTag>
     <span
       v-else
-      class="absolute right-3 top-3 grid size-[18px] place-items-center rounded-full border-[1.5px] bg-surface transition-colors peer-focus-visible:ring-4 peer-focus-visible:ring-g-500/25"
-      :class="checked ? 'border-g-500' : 'border-field'"
+      class="grid size-5 shrink-0 place-items-center rounded-badge border transition-colors peer-focus-visible:ring-4 peer-focus-visible:ring-g-500/25 sm:absolute sm:right-3 sm:top-3"
+      :class="checked ? 'border-primary bg-primary text-white' : 'border-field bg-surface text-transparent'"
       aria-hidden="true"
     >
-      <span
-        class="size-2 rounded-full bg-g-500 transition-transform"
-        :class="checked ? 'scale-100' : 'scale-0'"
-      />
+      <IconCheck :size="13" />
     </span>
   </label>
 </template>

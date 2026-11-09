@@ -7,13 +7,14 @@ const props = withDefaults(
     id: string
     title: string
     hint: string
-    required: boolean
+    /** Shows a grey "Optional" tag until the file is uploaded. */
+    optional?: boolean
     doc: DocumentState
     /** Text shown under the title once uploaded; defaults to "file · size". */
     uploadedNote?: string
     error?: string
   }>(),
-  { uploadedNote: '', error: '' },
+  { optional: false, uploadedNote: '', error: '' },
 )
 
 const emit = defineEmits<{ select: [file: File] }>()
@@ -70,11 +71,10 @@ function onChange(event: Event) {
         <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold leading-[1.3] text-ink">
           {{ title }}
           <BaseTag
-            v-if="required"
-            tone="warning"
+            v-if="optional && doc.status !== 'uploaded'"
             size="sm"
           >
-            Required
+            Optional
           </BaseTag>
         </p>
         <p
@@ -133,7 +133,7 @@ function onChange(event: Event) {
 
       <BaseButton
         v-else
-        :variant="doc.status === 'rejected' ? 'primary' : 'secondary'"
+        :variant="doc.status === 'rejected' ? 'primary' : 'light'"
         size="sm"
         class="shrink-0"
         :aria-label="`${doc.status === 'rejected' ? 'Upload again' : 'Upload'}: ${title}`"

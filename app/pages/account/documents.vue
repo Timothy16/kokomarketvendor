@@ -7,10 +7,8 @@ useSeoMeta({ title: 'Documents need attention · Koko Market for Business' })
 const { account } = useVendorAccount()
 const { upload } = useDocumentUpload()
 
-type AccountDocKey = Exclude<DocumentKey, 'permit'>
-const docs = computed(() =>
-  DOCUMENTS.filter((d): d is typeof d & { key: AccountDocKey } => d.key in account.value.documents),
-)
+// TODO: use the country the business registered in once the account API returns it.
+const docs = DOCUMENTS_BY_COUNTRY.Kenya
 
 const attentionCount = computed(() =>
   Object.values(account.value.documents).filter(d => d.status === 'rejected').length,
@@ -23,7 +21,7 @@ const bannerText = computed(() =>
   `Upload ${attentionCount.value === 1 ? 'it' : 'them'} again and we'll continue checking right away.`,
 )
 
-function onSelect(key: AccountDocKey, file: File) {
+function onSelect(key: DocumentKey, file: File) {
   // TODO: connect API: re-check the replaced document after upload.
   upload(account.value.documents[key], file)
 }
@@ -51,7 +49,6 @@ function onSelect(key: AccountDocKey, file: File) {
           :key="doc.key"
           :title="doc.title"
           :hint="doc.hint"
-          :required="doc.required('restaurant') && account.documents[doc.key].status !== 'rejected'"
           :doc="account.documents[doc.key]"
           uploaded-note="Checked"
           @select="onSelect(doc.key, $event)"

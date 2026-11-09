@@ -67,7 +67,9 @@ Headings use tight negative tracking (built into the fontSize tokens).
 - Desktop frames are 1440×1024. Vendor phone frames 390×844 (bottom nav 80).
 - Top bar 76 high, white, bottom border, 32 side padding.
 - Content padding 28 top / 32 sides on `bg-app`. Card gap 16–20.
-- Auth: brand panel 560 (`bg-g-900` + photo) + form column 560.
+- Auth: brand panel 560 (`bg-g-900` + photo) + form column 560. Registration (6-step stepper)
+  uses a 624 column (`max-w-auth-form`).
+- Vendor app: `layouts/vendor.vue`. Sidebar from `lg`, 80px bottom nav + "More" sheet below it.
 - Status pages: centered 720 column. KPI row: 4–5 equal columns, gap 16.
 - Elevation: flat by default (1px `border-line`). Shadows only for floating things.
 

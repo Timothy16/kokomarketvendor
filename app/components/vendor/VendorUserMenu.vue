@@ -1,0 +1,37 @@
+<script setup lang="ts">
+const { account, logOut } = useVendorAccount()
+const name = computed(() => shortName(account.value.ownerName))
+</script>
+
+<template>
+  <BasePopover
+    align="right"
+    :label="`Account menu for ${account.ownerName}`"
+  >
+    <template #trigger>
+      <span class="flex items-center gap-2.5 rounded-full">
+        <span
+          class="grid size-9 shrink-0 place-items-center rounded-full bg-g-50 text-label font-bold text-g-700"
+          aria-hidden="true"
+        >{{ name.slice(0, 1) }}</span>
+        <span class="hidden whitespace-nowrap text-[15px] font-semibold text-ink md:inline">{{ name }}</span>
+      </span>
+    </template>
+
+    <template #default>
+      <div class="min-w-[200px]">
+        <p class="px-2.5 pb-2 pt-1.5 text-caption text-soft">
+          Signed in as <span class="block font-semibold text-ink">{{ account.ownerName }}</span>
+        </p>
+        <button
+          type="button"
+          class="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-sm font-semibold text-ink hover:bg-g-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+          @click="logOut"
+        >
+          <IconLogOut />
+          Log out
+        </button>
+      </div>
+    </template>
+  </BasePopover>
+</template>

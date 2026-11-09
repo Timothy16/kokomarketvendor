@@ -1,53 +1,65 @@
 <script setup lang="ts">
+import type { BankAccount, KesMethod } from '~/composables/useRegistration'
+
 definePageMeta({ layout: 'auth' })
-useSeoMeta({ title: 'How do you want to get paid? · Koko Market for Business' })
+useSeoMeta({ title: 'How should we pay your shop? · Koko Market for Business' })
 
 const { state, validatePayout } = useRegistration()
 const payout = computed(() => state.value.payout)
-const account = computed(() => state.value.account)
+const ownerName = computed(() => state.value.account.ownerName.trim())
+const shopName = computed(() => state.value.shop.name.trim() || 'your shop')
 
-// M-Pesa defaults to the phone number from step 1.
-if (!payout.value.mpesaPhone) payout.value.mpesaPhone = account.value.phone
+// M-Pesa starts with the phone number from step 1.
+if (!payout.value.mpesaPhone) payout.value.mpesaPhone = state.value.account.phone
 
-const editingMpesa = ref(!isKenyanMobile(payout.value.mpesaPhone))
+const panelOpen = ref(false)
 const errors = ref<Record<string, string>>({})
 const submitted = ref(false)
 const pending = ref(false)
 
-const hasBank = computed(() => Boolean(payout.value.bank || payout.value.accountNumber || payout.value.accountName))
-// TODO: replace with the bank's account-name lookup once the API exists.
-const accountNameVerified = computed(() =>
-  /^\d{8,16}$/.test(digitsOnly(payout.value.accountNumber)) && payout.value.accountName.trim().length > 2,
-)
+/** What the "Pay to" card shows for the chosen currency and method. */
+const payTo = computed(() => {
+  const p = payout.value
+  if (p.currency === 'NGN') {
+    const b = p.nigerianBank
+    return b.bank
+      ? { kind: 'bank' as const, title: `${b.bank} · ${maskAccountNumber(b.accountNumber)}`, detail: `Account name ${b.accountName.toUpperCase()}` }
+      : null
+  }
+  if (p.kesMethod === 'bank') {
+    const b = p.kenyanBank
+    return b.bank
+      ? { kind: 'bank' as const, title: `${b.bank} · ${maskAccountNumber(b.accountNumber)}`, detail: `Account name ${b.accountName.toUpperCase()}` }
+      : null
+  }
+  return isKenyanMobile(p.mpesaPhone)
+    ? {
+        kind: 'mpesa' as const,
+        title: `M-Pesa · ${formatKenyanMobile(p.mpesaPhone)}`,
+        // TODO: show the name M-Pesa returns for the number once the API exists.
+        detail: ownerName.value ? `Registered to ${ownerName.value.toUpperCase()}` : 'Kenyan shillings, straight to your phone',
+      }
+    : null
+})
 
 watch(payout, () => {
   if (submitted.value) errors.value = validatePayout()
-  if (!hasBank.value) payout.value.bankIsMain = false
 }, { deep: true })
 
-function doneEditingMpesa() {
-  if (isKenyanMobile(payout.value.mpesaPhone)) {
-    editingMpesa.value = false
-    delete errors.value.mpesaPhone
-  }
-  else {
-    errors.value = { ...errors.value, mpesaPhone: 'Enter a Kenyan mobile number, like 712 345 678.' }
-  }
+function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBank: BankAccount, nigerianBank: BankAccount }) {
+  Object.assign(payout.value, value)
 }
 
 async function onSubmit() {
   submitted.value = true
   errors.value = validatePayout()
-  const first = Object.keys(errors.value)[0]
-  if (first) {
-    if (first === 'mpesaPhone') editingMpesa.value = true
-    await nextTick()
-    document.getElementById(`payout-${first}`)?.focus()
+  if (errors.value.payTo) {
+    document.getElementById('payout-payTo')?.focus()
     return
   }
   pending.value = true
   try {
-    // TODO: connect API: save payout methods.
+    // TODO: connect API: save the shop's payout account and schedule.
     await new Promise(resolve => setTimeout(resolve, 600))
     await navigateTo('/register/review')
   }
@@ -60,160 +72,132 @@ async function onSubmit() {
 <template>
   <RegisterShell
     step="payout"
-    title="How do you want to get paid?"
-    subtitle="Add M-Pesa, a bank account or both. We pay in KES to your main method."
-    back-to="/register/documents"
+    :title="`How should we pay ${shopName}?`"
+    subtitle="Each shop can be paid to a different account."
+    back-to="/register/shop"
     continue-label="Save and continue"
     :loading="pending"
     @submit="onSubmit"
   >
-    <div class="flex flex-col gap-3">
-      <!-- M-Pesa -->
-      <section
-        class="rounded-card border border-line bg-surface px-4 py-3.5"
-        aria-labelledby="mpesa-title"
-      >
-        <div class="flex items-center gap-3">
-          <BaseBrandMark
-            name="M-Pesa"
-            :src="BRAND_LOGOS['M-Pesa']"
-            size="lg"
-          />
+    <div class="flex flex-col gap-5 sm:gap-6">
+      <fieldset>
+        <legend class="mb-[7px] text-label leading-[normal] text-ink">
+          Currency
+        </legend>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <RegisterRadioCard
+            v-for="currency in CURRENCIES"
+            :key="currency.code"
+            v-model="payout.currency"
+            name="payout-currency"
+            :value="currency.code"
+            :indicator="false"
+            class="h-14"
+          >
+            <BaseFlag :country="currency.country" />
+            <span class="text-[15px] font-bold text-ink">{{ currency.code }}</span>
+            <span class="ml-auto truncate text-caption text-soft">{{ currency.name }}</span>
+          </RegisterRadioCard>
+        </div>
+      </fieldset>
+
+      <div>
+        <p
+          id="payout-payTo-label"
+          class="mb-[7px] text-label leading-[normal] text-ink"
+        >
+          Pay to
+        </p>
+        <div
+          id="payout-payTo"
+          tabindex="-1"
+          role="group"
+          aria-labelledby="payout-payTo-label"
+          :aria-describedby="errors.payTo ? 'payout-payTo-error' : undefined"
+          class="flex items-center gap-3 rounded-card border px-4 py-3.5 outline-none sm:gap-3.5 sm:px-5 sm:py-4"
+          :class="errors.payTo ? 'border-danger-solid' : payTo ? 'border-[1.5px] border-g-500' : 'border-dashed border-field'"
+        >
+          <span
+            class="grid size-10 shrink-0 place-items-center rounded-input"
+            :class="payTo?.kind === 'mpesa' ? 'bg-pay-mpesa text-white' : 'bg-chip text-ink'"
+          >
+            <IconPhone v-if="payTo?.kind === 'mpesa'" />
+            <IconBank v-else />
+          </span>
           <div class="min-w-0 flex-1">
-            <h2
-              id="mpesa-title"
-              class="text-table font-bold leading-[1.3] text-ink"
-            >
-              M-Pesa<template v-if="!editingMpesa">
-                · {{ formatKenyanMobile(payout.mpesaPhone) }}
-              </template>
-            </h2>
-            <p
-              v-if="account.ownerName"
-              class="mt-0.5 text-xs text-soft"
-            >
-              Registered to {{ account.ownerName.toUpperCase() }}
-            </p>
+            <template v-if="payTo">
+              <p class="break-words text-[15px] font-bold leading-[1.3] text-ink">
+                {{ payTo.title }}
+              </p>
+              <p class="mt-0.5 truncate text-caption text-soft">
+                {{ payTo.detail }}
+              </p>
+            </template>
+            <template v-else>
+              <p class="text-[15px] font-bold leading-[1.3] text-ink">
+                {{ payout.currency === 'NGN' ? 'Add a Nigerian bank account' : 'Add where we should pay you' }}
+              </p>
+              <p class="mt-0.5 text-caption text-soft">
+                {{ payout.currency === 'NGN' ? 'Naira payouts go to a bank account' : 'M-Pesa or a bank account' }}
+              </p>
+            </template>
           </div>
-          <BaseTag
-            v-if="!payout.bankIsMain"
-            tone="brand"
-          >
-            Main
-          </BaseTag>
           <button
-            v-if="!editingMpesa"
             type="button"
-            class="rounded-sm px-1 text-label font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
-            aria-label="Edit M-Pesa number"
-            @click="editingMpesa = true"
+            class="-m-1 shrink-0 rounded-sm p-1 text-sm font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+            aria-haspopup="dialog"
+            @click="panelOpen = true"
           >
-            Edit
+            {{ payTo ? 'Change' : 'Add' }}
+            <span class="sr-only">payout account</span>
           </button>
         </div>
-        <div
-          v-if="editingMpesa"
-          class="mt-4 flex items-start gap-3"
+        <p
+          v-if="errors.payTo"
+          id="payout-payTo-error"
+          class="mt-1.5 text-caption text-danger"
         >
-          <BasePhoneInput
-            id="payout-mpesaPhone"
-            v-model="payout.mpesaPhone"
-            label="M-Pesa number"
-            :error="errors.mpesaPhone"
-            class="flex-1"
-            @keydown.enter.prevent="doneEditingMpesa"
-          />
-          <BaseButton
-            variant="light"
-            size="md"
-            class="mt-[30px] shrink-0"
-            @click="doneEditingMpesa"
-          >
-            Done
-          </BaseButton>
-        </div>
-      </section>
+          {{ errors.payTo }}
+        </p>
+      </div>
 
-      <!-- Bank account -->
-      <section
-        class="rounded-card border bg-surface px-4 py-3.5 transition-colors"
-        :class="hasBank ? 'border-g-500' : 'border-line'"
-        aria-labelledby="bank-title"
-      >
-        <div class="flex items-center gap-3 border-b border-line pb-3.5">
-          <BaseBrandMark
-            :name="payout.bank || 'Bank'"
-            :src="BRAND_LOGOS[payout.bank] ?? ''"
-            size="lg"
-          />
-          <div class="min-w-0 flex-1">
-            <h2
-              id="bank-title"
-              class="text-table font-bold leading-[1.3] text-ink"
-            >
-              Bank account
-            </h2>
-            <p class="mt-0.5 text-xs text-soft">
-              Optional second method
-            </p>
-          </div>
-          <BaseTag
-            v-if="payout.bankIsMain"
-            tone="brand"
+      <fieldset>
+        <legend class="mb-[7px] text-label leading-[normal] text-ink">
+          How often?
+        </legend>
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <RegisterRadioCard
+            v-for="option in PAYOUT_FREQUENCIES"
+            :key="option.value"
+            v-model="payout.frequency"
+            name="payout-frequency"
+            :value="option.value"
+            class="py-3.5 sm:min-h-[62px]"
           >
-            Main
-          </BaseTag>
-        </div>
-
-        <div class="mt-3.5 flex flex-col gap-4">
-          <div class="grid gap-4 sm:grid-cols-2">
-            <BaseSelect
-              id="payout-bank"
-              v-model="payout.bank"
-              label="Bank"
-              placeholder="Choose your bank"
-              :options="KENYAN_BANKS"
-              :error="errors.bank"
-            />
-            <BaseInput
-              id="payout-accountNumber"
-              v-model="payout.accountNumber"
-              label="Account number"
-              inputmode="numeric"
-              autocomplete="off"
-              :error="errors.accountNumber"
-            />
-          </div>
-          <BaseInput
-            id="payout-accountName"
-            v-model="payout.accountName"
-            label="Account name"
-            autocomplete="off"
-            autocapitalize="characters"
-            :error="errors.accountName"
-            hint="The name must match your business or your ID."
-          >
-            <template
-              v-if="accountNameVerified"
-              #trailing
-            >
-              <span
-                class="grid size-9 place-items-center"
-                role="img"
-                aria-label="Account name confirmed"
-              >
-                <IconCheckCircleSolid class="text-g-500" />
+            <span class="min-w-0 flex-1">
+              <span class="flex flex-wrap items-center gap-2 text-[15px] font-bold leading-[1.3] text-ink">
+                {{ option.title }}
+                <BaseTag
+                  v-if="option.tag"
+                  tone="brand"
+                  size="sm"
+                >{{ option.tag }}</BaseTag>
               </span>
-            </template>
-          </BaseInput>
-          <BaseCheckbox
-            id="payout-bankIsMain"
-            v-model="payout.bankIsMain"
-          >
-            Make this my main payout method
-          </BaseCheckbox>
+              <span class="mt-0.5 block text-caption leading-[1.35] text-soft">{{ option.description }}</span>
+            </span>
+          </RegisterRadioCard>
         </div>
-      </section>
+      </fieldset>
     </div>
+
+    <RegisterPayoutPanel
+      v-model:open="panelOpen"
+      :currency="payout.currency"
+      :kes-method="payout.kesMethod"
+      :mpesa-phone="payout.mpesaPhone"
+      :kenyan-bank="payout.kenyanBank"
+      :nigerian-bank="payout.nigerianBank"
+      @save="onPanelSave"
+    />
   </RegisterShell>
 </template>

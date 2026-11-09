@@ -14,12 +14,12 @@ const { account, logOut } = useVendorAccount()
     <div class="flex items-center gap-4 md:gap-6">
       <span class="hidden items-center gap-2 sm:flex">
         <BaseBrandMark
-          :name="account.storeName"
+          :name="account.brandName"
           :src="account.logoUrl"
           size="sm"
           shape="circle"
         />
-        <span class="text-label font-bold text-ink">{{ account.storeName }}</span>
+        <span class="text-label font-bold text-ink">{{ account.brandName }}</span>
       </span>
       <button
         type="button"

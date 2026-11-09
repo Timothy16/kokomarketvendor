@@ -65,7 +65,7 @@ export function useLoginForm() {
     try {
       // TODO: connect auth API (e.g. $fetch('/api/auth/login', { method: 'POST', body: values }))
       await new Promise(resolve => setTimeout(resolve, 900))
-      // TODO: redirect to the vendor dashboard once it exists.
+      await navigateTo('/dashboard')
       return { ok: true }
     }
     catch {

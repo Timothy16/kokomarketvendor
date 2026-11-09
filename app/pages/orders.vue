@@ -1,7 +1,10 @@
+<script setup lang="ts">
+definePageMeta({ layout: 'vendor' })
+</script>
+
 <template>
   <AppPlaceholderPage
     title="Orders"
-    back-to="/account/suspended"
-    back-label="Back"
+    embedded
   />
 </template>
