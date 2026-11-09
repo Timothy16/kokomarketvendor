@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const { account, logOut } = useVendorAccount()
+const { account, firstShop, logOut } = useVendorAccount()
 </script>
 
 <template>
@@ -15,7 +15,7 @@ const { account, logOut } = useVendorAccount()
       <span class="hidden items-center gap-2 sm:flex">
         <BaseBrandMark
           :name="account.brandName"
-          :src="account.logoUrl"
+          :src="firstShop.logoUrl"
           size="sm"
           shape="circle"
         />

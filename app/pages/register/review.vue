@@ -57,12 +57,25 @@ async function onSubmit() {
   try {
     // TODO: connect API: submit the application.
     await new Promise(resolve => setTimeout(resolve, 900))
-    const { business, shop, account, documents } = state.value
+    const { business, shop, account, documents, payout } = state.value
+    const payTo = describePayTo(payout, account.ownerName)
     markSubmitted({
       brandName: business.brandName,
-      shopName: shop.name,
       ownerName: account.ownerName,
-      logoUrl: shop.logo?.previewUrl,
+      shop: {
+        name: shop.name,
+        area: shop.area,
+        landmark: shop.landmark,
+        phone: shop.phone,
+        logoUrl: shop.logo?.previewUrl ?? '',
+        coverUrl: shop.cover?.previewUrl ?? '',
+        payout: {
+          method: payTo?.method ?? 'M-Pesa',
+          account: payTo?.account ?? '',
+          currency: payout.currency,
+          frequency: payout.frequency,
+        },
+      },
       photosAdded: Boolean(shop.logo && shop.cover),
       documentsUploaded: Object.values(documents).filter(d => d.status === 'uploaded').length,
     })

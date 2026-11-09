@@ -1,49 +1,88 @@
-export type VendorNavIcon = 'overview' | 'orders' | 'menu' | 'shops' | 'earnings' | 'settings'
+export type VendorNavIcon = 'overview' | 'orders' | 'menu' | 'shops' | 'earnings' | 'complaints' | 'settings'
 
 export interface VendorNavItem {
   label: string
   to: string
   icon: VendorNavIcon
-  /** Orders and Earnings stay locked until the shop is approved. */
+  /** Orders and Earnings stay locked until the business is approved. */
   locked: boolean
+  /** Count badge: red for new orders, grey for complaints. */
+  badge?: { count: number, tone: 'danger' | 'neutral' }
 }
 
-const STATUS_TAGS = {
+const REVIEW_TAGS = {
   'needs-action': { label: 'Action needed', tone: 'danger' },
   'in-review': { label: 'Under review', tone: 'warning' },
   'approved': { label: 'Approved', tone: 'success' },
   'not-approved': { label: 'Not approved', tone: 'danger' },
   'suspended': { label: 'Suspended', tone: 'danger' },
-  'live': { label: 'Live', tone: 'success' },
 } as const
 
-/** Vendor app navigation (sidebar, bottom nav) and the page title shown in the top bar. */
+/**
+ * Vendor app navigation (sidebar, bottom nav) and top-bar status.
+ * Before approval: Orders and Earnings are locked and there is no Complaints item.
+ */
 export function useVendorNav() {
-  const { account } = useVendorAccount()
+  const { account, isApproved, shops, shopsInView, selectedShop } = useVendorAccount()
   const route = useRoute()
 
-  const approved = computed(() => account.value.status === 'approved' || account.value.status === 'live')
+  const badge = (count: number, tone: 'danger' | 'neutral') => (count > 0 ? { count, tone } : undefined)
 
-  const items = computed<VendorNavItem[]>(() => [
-    { label: 'Overview', to: '/dashboard', icon: 'overview', locked: false },
-    { label: 'Orders', to: '/orders', icon: 'orders', locked: !approved.value },
-    { label: 'Menu', to: '/menu', icon: 'menu', locked: false },
-    { label: 'Shops', to: '/shops', icon: 'shops', locked: false },
-    { label: 'Earnings', to: '/earnings', icon: 'earnings', locked: !approved.value },
-    { label: 'Settings', to: '/settings', icon: 'settings', locked: false },
-  ])
+  const items = computed<VendorNavItem[]>(() => {
+    const approved = isApproved.value
+    const list: VendorNavItem[] = [
+      { label: 'Overview', to: '/dashboard', icon: 'overview', locked: false },
+      {
+        label: 'Orders',
+        to: '/orders',
+        icon: 'orders',
+        locked: !approved,
+        badge: approved ? badge(account.value.newOrderCount, 'danger') : undefined,
+      },
+      { label: 'Menu', to: '/menu', icon: 'menu', locked: false },
+      { label: 'Shops', to: '/shops', icon: 'shops', locked: false },
+      { label: 'Earnings', to: '/earnings', icon: 'earnings', locked: !approved },
+    ]
+    if (approved) {
+      list.push({
+        label: 'Complaints',
+        to: '/complaints',
+        icon: 'complaints',
+        locked: false,
+        badge: badge(account.value.openComplaintCount, 'neutral'),
+      })
+    }
+    list.push({ label: 'Settings', to: '/settings', icon: 'settings', locked: false })
+    return list
+  })
 
   const isActive = (to: string) => route.path === to || route.path.startsWith(`${to}/`)
 
-  const statusTag = computed(() => STATUS_TAGS[account.value.status])
+  /** Before approval: the review tag ("Under review"). */
+  const reviewTag = computed(() => REVIEW_TAGS[account.value.status])
 
-  const alertsLabel = computed(() =>
-    account.value.setup.staffNumbers.length
-      ? account.value.setup.staffNumbers.join(', ')
-      : 'Not set up yet',
-  )
+  /** After approval: "Receiving orders · 2 shops open". Status only, from opening hours. */
+  const ordersStatus = computed(() => {
+    const live = shopsInView.value.filter(s => s.status === 'live')
+    const open = live.filter(s => s.open).length
+    if (!live.length) return { receiving: false, label: 'No shops live yet', short: 'Not live' }
+    if (!open) return { receiving: false, label: selectedShop.value ? 'Closed now' : 'All shops closed now', short: 'Closed' }
+    if (selectedShop.value) return { receiving: true, label: 'Receiving orders · shop open', short: 'Open' }
+    return {
+      receiving: true,
+      label: `Receiving orders · ${open} ${open === 1 ? 'shop' : 'shops'} open`,
+      short: `${open} open`,
+    }
+  })
 
-  return { items, isActive, statusTag, alertsLabel }
+  /** "2 WhatsApp · SMS · email" for the shop in view (the first shop for "All shops"). */
+  const alertsLabel = computed(() => {
+    const shop = selectedShop.value ?? shops.value[0]
+    const count = shop?.setup.staffNumbers.length ?? 0
+    return count ? `${count} WhatsApp · SMS · email` : 'Not set up yet'
+  })
+
+  return { items, isActive, reviewTag, ordersStatus, alertsLabel }
 }
 
 /** Title shown in the vendor top bar; each page sets its own. */

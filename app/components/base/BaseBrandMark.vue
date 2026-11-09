@@ -15,8 +15,7 @@ const props = withDefaults(
   { src: '', size: 'md', shape: 'tile' },
 )
 
-const failed = ref(false)
-watch(() => props.src, () => (failed.value = false))
+const { failed, imageRef, onError } = useImageFallback(() => props.src)
 
 const initials = computed(() =>
   props.name
@@ -42,10 +41,11 @@ const sizeClass: Record<Size, string> = {
   >
     <img
       v-if="src && !failed"
+      ref="imageRef"
       :src="src"
       :alt="`${name} logo`"
       class="size-full object-contain"
-      @error="failed = true"
+      @error="onError"
     >
     <span
       v-else

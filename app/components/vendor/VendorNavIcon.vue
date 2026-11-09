@@ -10,5 +10,6 @@ defineProps<{ name: VendorNavIcon }>()
   <IconMenuBook v-else-if="name === 'menu'" />
   <IconStore v-else-if="name === 'shops'" />
   <IconWallet v-else-if="name === 'earnings'" />
+  <IconFlag v-else-if="name === 'complaints'" />
   <IconSettings v-else />
 </template>

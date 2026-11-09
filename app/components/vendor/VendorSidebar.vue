@@ -41,7 +41,13 @@ const { items, isActive } = useVendorNav()
             :aria-current="isActive(item.to) ? 'page' : undefined"
           >
             <VendorNavIcon :name="item.icon" />
-            {{ item.label }}
+            <span class="flex-1">{{ item.label }}</span>
+            <VendorNavBadge
+              v-if="item.badge"
+              :count="item.badge.count"
+              :tone="item.badge.tone"
+              :label="item.icon === 'orders' ? 'new' : 'open'"
+            />
           </NuxtLink>
         </li>
       </ul>

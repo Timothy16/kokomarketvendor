@@ -8,6 +8,7 @@ const MAIN = ['/dashboard', '/orders', '/menu', '/shops']
 const mainItems = computed(() => items.value.filter(item => MAIN.includes(item.to)))
 const moreItems = computed(() => items.value.filter(item => !MAIN.includes(item.to)))
 const moreActive = computed(() => moreItems.value.some(item => isActive(item.to)) || isActive('/support'))
+const moreBadge = computed(() => moreItems.value.reduce((sum, item) => sum + (item.badge?.count ?? 0), 0))
 
 const moreOpen = ref(false)
 watch(() => route.fullPath, () => (moreOpen.value = false))
@@ -64,10 +65,18 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
           :aria-current="isActive(item.to) ? 'page' : undefined"
         >
           <span
-            class="grid h-7 w-12 place-items-center rounded-full transition-colors"
+            class="relative grid h-7 w-12 place-items-center rounded-full transition-colors"
             :class="{ 'bg-g-50': isActive(item.to) }"
           >
             <VendorNavIcon :name="item.icon" />
+            <VendorNavBadge
+              v-if="item.badge"
+              :count="item.badge.count"
+              :tone="item.badge.tone"
+              label="new"
+              size="sm"
+              class="absolute -top-1.5 right-0.5"
+            />
           </span>
           {{ item.label }}
         </NuxtLink>
@@ -81,10 +90,15 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
           @click="moreOpen = true"
         >
           <span
-            class="grid h-7 w-12 place-items-center rounded-full"
+            class="relative grid h-7 w-12 place-items-center rounded-full"
             :class="{ 'bg-g-50': moreActive }"
           >
             <IconMore />
+            <span
+              v-if="moreBadge"
+              class="absolute right-2 top-0.5 size-2 rounded-full bg-faint"
+              aria-hidden="true"
+            />
           </span>
           More
         </button>
@@ -117,6 +131,12 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
           >
             <VendorNavIcon :name="item.icon" />
             <span class="flex-1">{{ item.label }}</span>
+            <VendorNavBadge
+              v-if="item.badge"
+              :count="item.badge.count"
+              :tone="item.badge.tone"
+              label="open"
+            />
             <IconChevronRight class="text-faint" />
           </NuxtLink>
         </li>

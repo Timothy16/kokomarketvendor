@@ -1,4 +1,4 @@
-import type { DocumentKey, DocumentState } from './useRegistration'
+import type { Currency, DocumentKey, DocumentState, PayoutFrequency } from './useRegistration'
 
 export interface TrackerStep {
   title: string
@@ -6,60 +6,155 @@ export interface TrackerStep {
   state: 'done' | 'current' | 'upcoming'
 }
 
-export type AccountStatus = 'needs-action' | 'in-review' | 'approved' | 'not-approved' | 'suspended' | 'live'
+/** Review status of the business. Once approved, each shop has its own status. */
+export type AccountStatus = 'needs-action' | 'in-review' | 'approved' | 'not-approved' | 'suspended'
+
+export interface ShopPayout {
+  /** "M-Pesa" or the bank name. */
+  method: string
+  /** "+254 712 ••• 678" or "••• 7731". */
+  account: string
+  currency: Currency
+  frequency: PayoutFrequency
+}
+
+export interface VendorShop {
+  id: string
+  name: string
+  area: string
+  landmark: string
+  phone: string
+  logoUrl: string
+  coverUrl: string
+  /** setting-up until approved, set up and put live by the vendor. */
+  status: 'setting-up' | 'live'
+  /** Open right now, from the shop's opening hours. */
+  open: boolean
+  payout: ShopPayout
+  setup: {
+    menuItemCount: number
+    openingHours: string
+    /** WhatsApp numbers that receive this shop's new orders (up to 2). */
+    staffNumbers: string[]
+    /** Packaging fee in KSh; null until set. */
+    packagingFee: number | null
+    photosAdded: boolean
+  }
+  /** Today's figures. TODO: load from the orders API. */
+  today: {
+    orders: number
+    /** Orders on the same weekday last week, for "+5 vs last Friday". */
+    ordersLastWeek: number
+    sales: number
+    delivery: number
+    pickup: number
+    /** Average seconds to accept an order. */
+    avgAcceptSeconds: number
+    paidOut: number
+    /** For daily/weekly/monthly payouts: "Pays at 9 PM". */
+    paysAt: string
+  }
+}
 
 export interface VendorAccount {
   brandName: string
-  /** The first shop. More shops come later from the Shops page. */
-  shopName: string
   ownerName: string
+  avatarUrl: string
   /** ISO time the application was submitted. */
   submittedAt: string
-  logoUrl: string
   status: AccountStatus
-  /** Why the store was not approved or was suspended. */
+  /** Why the business was not approved or was suspended. */
   reason: string
   /** Orders linked to a suspension, if any. */
   flaggedOrderCount: number
   documents: Record<DocumentKey, DocumentState>
-  /** Shop set-up tasks shown on the dashboard. */
-  setup: {
-    menuItemCount: number
-    openingHours: string
-    /** WhatsApp numbers that receive new orders (up to 2). */
-    staffNumbers: string[]
-    /** Packaging fee in KSh; null until set. */
-    packagingFee: number | null
-    documentsUploaded: number
-    documentsTotal: number
-    photosAdded: boolean
-    contactsVerified: boolean
-  }
+  documentsUploaded: number
+  documentsTotal: number
+  contactsVerified: boolean
+  /** New orders waiting to be accepted (sidebar badge). */
+  newOrderCount: number
+  /** Open complaints (sidebar badge). */
+  openComplaintCount: number
+  shops: VendorShop[]
 }
 
 const checked = (): DocumentState => ({ status: 'uploaded', fileName: '', sizeLabel: '', progress: 100, message: '' })
 
-/** First name plus last initial: "Adaeze O." */
-export const shortName = (fullName: string) => {
-  const [first = '', ...rest] = fullName.trim().split(/\s+/)
-  const last = rest.at(-1)
-  return last ? `${first} ${last[0]!.toUpperCase()}.` : first
+// Sample images; the team adds them to public/images/demo. Logos fall back to initials, covers to a green tile.
+export const DEMO_IMAGES = {
+  logo: '/images/demo/kitchenette-logo.png',
+  avatar: '/images/demo/avatar-adaeze.jpg',
+  coverKilimani: '/images/demo/cover-kilimani.jpg',
+  coverWestlands: '/images/demo/cover-westlands.jpg',
 }
-export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? ''
 
-/**
- * The signed-in vendor's account and review status.
- * Stubbed with sample data until the API exists.
- */
-export function useVendorAccount() {
-  // TODO: connect API: load the signed-in vendor's account.
-  const account = useState<VendorAccount>('vendor-account', () => ({
+const emptyToday = (): VendorShop['today'] => ({
+  orders: 0, ordersLastWeek: 0, sales: 0, delivery: 0, pickup: 0, avgAcceptSeconds: 0, paidOut: 0, paysAt: '',
+})
+
+function kilimani(): VendorShop {
+  return {
+    id: 'kilimani',
+    name: 'Kitchenette Kilimani',
+    area: 'Kilimani',
+    landmark: 'Opposite Yaya Centre, Argwings Kodhek Rd',
+    phone: '712345678',
+    logoUrl: DEMO_IMAGES.logo,
+    coverUrl: DEMO_IMAGES.coverKilimani,
+    status: 'live',
+    open: true,
+    payout: { method: 'M-Pesa', account: '+254 712 ••• 678', currency: 'KES', frequency: 'instant' },
+    setup: {
+      menuItemCount: 32,
+      openingHours: 'Mon–Sun · 10:00 AM – 10:00 PM',
+      staffNumbers: ['+254 712 345 678', '+254 733 551 902'],
+      packagingFee: 100,
+      photosAdded: true,
+    },
+    today: {
+      orders: 14,
+      ordersLastWeek: 9,
+      sales: 32400,
+      delivery: 11,
+      pickup: 3,
+      avgAcceptSeconds: 48,
+      paidOut: 27600,
+      paysAt: '',
+    },
+  }
+}
+
+function westlands(): VendorShop {
+  return {
+    id: 'westlands',
+    name: 'Kitchenette Westlands',
+    area: 'Westlands',
+    landmark: 'Behind Sarit Centre, Lower Kabete Rd',
+    phone: '722104330',
+    logoUrl: DEMO_IMAGES.logo,
+    coverUrl: DEMO_IMAGES.coverWestlands,
+    status: 'setting-up',
+    open: false,
+    payout: { method: 'Equity Bank', account: '••• 7731', currency: 'KES', frequency: 'daily' },
+    setup: {
+      menuItemCount: 0,
+      openingHours: 'Mon–Sat · 9:00 AM – 9:00 PM',
+      staffNumbers: [],
+      packagingFee: null,
+      photosAdded: true,
+    },
+    today: { ...emptyToday(), paysAt: 'Pays at 9 PM' },
+  }
+}
+
+/** Sample account: approved, one live shop and one being set up. */
+function approvedSample(): VendorAccount {
+  return {
     brandName: 'Kitchenette',
-    shopName: 'Kitchenette Kilimani',
     ownerName: 'Adaeze Okafor',
+    avatarUrl: DEMO_IMAGES.avatar,
     submittedAt: '2026-11-04T07:42:00.000Z',
-    logoUrl: '',
-    status: 'in-review',
+    status: 'approved',
     reason: '',
     flaggedOrderCount: 3,
     documents: {
@@ -74,51 +169,118 @@ export function useVendorAccount() {
       id: checked(),
       food: checked(),
     },
-    setup: {
-      menuItemCount: 0,
-      openingHours: '',
-      staffNumbers: [],
-      packagingFee: null,
-      documentsUploaded: 1,
-      documentsTotal: 4,
-      photosAdded: true,
-      contactsVerified: true,
-    },
-  }))
+    documentsUploaded: 4,
+    documentsTotal: 4,
+    contactsVerified: true,
+    newOrderCount: 1,
+    openComplaintCount: 1,
+    shops: [kilimani(), westlands()],
+  }
+}
 
-  /** Called after "Submit for review": moves the account into review. */
+/** Sample account: just submitted, one shop, nothing set up. Matches the registration flow's end state. */
+function inReviewSample(): VendorAccount {
+  const shop = kilimani()
+  Object.assign(shop, { status: 'setting-up', open: false, logoUrl: '', coverUrl: '', today: emptyToday() })
+  shop.setup = { menuItemCount: 0, openingHours: '', staffNumbers: [], packagingFee: null, photosAdded: true }
+  return {
+    ...approvedSample(),
+    avatarUrl: '',
+    status: 'in-review',
+    documentsUploaded: 1,
+    newOrderCount: 0,
+    openComplaintCount: 0,
+    shops: [shop],
+  }
+}
+
+/** First name plus last initial: "Adaeze O." */
+export const shortName = (fullName: string) => {
+  const [first = '', ...rest] = fullName.trim().split(/\s+/)
+  const last = rest.at(-1)
+  return last ? `${first} ${last[0]!.toUpperCase()}.` : first
+}
+export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? ''
+
+/** Short label for a shop's payout: "M-Pesa · +254 712 ••• 678". */
+export const payoutAccountLabel = (payout: ShopPayout) => `${payout.method} · ${payout.account}`
+
+/**
+ * The signed-in vendor's account, its shops and review status.
+ * Stubbed with sample data until the API exists.
+ */
+export function useVendorAccount() {
+  // TODO: connect API: load the signed-in vendor's account.
+  const account = useState<VendorAccount>('vendor-account', approvedSample)
+
+  /** 'all' or a shop id. Only approved accounts with several shops can pick "All shops". */
+  const selectedShopId = useState<string>('vendor-selected-shop', () => 'all')
+
+  const isApproved = computed(() => account.value.status === 'approved')
+  const shops = computed(() => account.value.shops)
+  /** The shop the pre-approval screens are about. */
+  const firstShop = computed(() => account.value.shops[0]!)
+  const selectedShop = computed(() =>
+    selectedShopId.value === 'all' ? null : shops.value.find(s => s.id === selectedShopId.value) ?? null,
+  )
+  /** Shops the current view covers: the selected one, or all of them. */
+  const shopsInView = computed(() => (selectedShop.value ? [selectedShop.value] : shops.value))
+
+  function selectShop(id: string) {
+    selectedShopId.value = id
+  }
+
+  /** Called after "Submit for review": the new account with its first shop goes into review. */
   function markSubmitted(details: {
     brandName: string
-    shopName: string
+    shop: Pick<VendorShop, 'name' | 'area' | 'landmark' | 'phone' | 'logoUrl' | 'coverUrl' | 'payout'>
     ownerName: string
-    logoUrl?: string
     photosAdded: boolean
     documentsUploaded: number
   }) {
-    const a = account.value
-    Object.assign(a, {
-      status: 'in-review',
-      brandName: details.brandName.trim() || a.brandName,
-      shopName: details.shopName.trim() || a.shopName,
-      ownerName: details.ownerName.trim() || a.ownerName,
-      logoUrl: details.logoUrl ?? '',
-      submittedAt: new Date().toISOString(),
-    })
-    Object.assign(a.setup, {
-      menuItemCount: 0,
-      openingHours: '',
-      staffNumbers: [],
-      packagingFee: null,
-      documentsUploaded: details.documentsUploaded,
-      photosAdded: details.photosAdded,
-      contactsVerified: true,
-    })
+    const next = inReviewSample()
+    next.brandName = details.brandName.trim() || next.brandName
+    next.ownerName = details.ownerName.trim() || next.ownerName
+    next.submittedAt = new Date().toISOString()
+    next.documentsUploaded = details.documentsUploaded
+    Object.assign(next.shops[0]!, details.shop, { name: details.shop.name.trim() || next.shops[0]!.name })
+    next.shops[0]!.setup.photosAdded = details.photosAdded
+    account.value = next
+    selectedShopId.value = 'all'
   }
 
-  async function goLive() {
+  /** Adds a shop after approval. It starts empty and is reviewed before it can go live. */
+  function addShop(shop: Pick<VendorShop, 'name' | 'area' | 'landmark' | 'phone' | 'logoUrl' | 'coverUrl' | 'payout'>) {
+    // TODO: connect API: create the shop.
+    const base = shop.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shop'
+    let id = base
+    for (let n = 2; shops.value.some(s => s.id === id); n++) id = `${base}-${n}`
+    account.value.shops.push({
+      ...shop,
+      id,
+      status: 'setting-up',
+      open: false,
+      setup: { menuItemCount: 0, openingHours: '', staffNumbers: [], packagingFee: null, photosAdded: Boolean(shop.logoUrl && shop.coverUrl) },
+      today: emptyToday(),
+    })
+    return id
+  }
+
+  function updateShop(id: string, changes: Partial<Pick<VendorShop, 'name' | 'area' | 'landmark' | 'phone' | 'logoUrl' | 'coverUrl' | 'payout'>>) {
+    // TODO: connect API: save the shop's details.
+    const shop = shops.value.find(s => s.id === id)
+    if (!shop) return
+    Object.assign(shop, changes)
+    if (changes.logoUrl !== undefined || changes.coverUrl !== undefined) {
+      shop.setup.photosAdded = Boolean(shop.logoUrl && shop.coverUrl)
+    }
+  }
+
+  async function goLive(id: string) {
     // TODO: connect API: publish the shop.
     await new Promise(resolve => setTimeout(resolve, 800))
-    account.value.status = 'live'
+    const shop = shops.value.find(s => s.id === id)
+    if (shop) shop.status = 'live'
   }
 
   async function logOut() {
@@ -126,5 +288,26 @@ export function useVendorAccount() {
     await navigateTo('/login')
   }
 
-  return { account, markSubmitted, goLive, logOut }
+  /** Dev only: switch the sample account between "not approved yet" and "approved". */
+  function setPreviewState(state: 'in-review' | 'approved') {
+    account.value = state === 'approved' ? approvedSample() : inReviewSample()
+    selectedShopId.value = 'all'
+  }
+
+  return {
+    account,
+    shops,
+    firstShop,
+    isApproved,
+    selectedShopId,
+    selectedShop,
+    shopsInView,
+    selectShop,
+    markSubmitted,
+    addShop,
+    updateShop,
+    goLive,
+    logOut,
+    setPreviewState,
+  }
 }

@@ -2,7 +2,7 @@
 import type { ImageUpload } from '~/composables/useRegistration'
 
 /** "Logo and cover photo" field: one button that opens a panel with the two upload slots. Both optional. */
-defineProps<{ id: string }>()
+withDefaults(defineProps<{ id: string, label?: string }>(), { label: 'Logo and cover photo' })
 
 const logo = defineModel<ImageUpload | null>('logo', { default: null })
 const cover = defineModel<ImageUpload | null>('cover', { default: null })
@@ -22,7 +22,7 @@ const summary = computed(() => {
       :id="`${id}-label`"
       class="mb-[7px] text-label leading-[normal] text-ink"
     >
-      Logo and cover photo
+      {{ label }}
     </p>
 
     <button

@@ -4,7 +4,7 @@ definePageMeta({ layout: 'vendor' })
 
 <template>
   <AppPlaceholderPage
-    title="Shops"
+    title="Complaints"
     embedded
   />
 </template>

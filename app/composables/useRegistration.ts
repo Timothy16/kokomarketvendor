@@ -318,3 +318,32 @@ export function useRegistration() {
     reset,
   }
 }
+
+/** The account part of payout settings, shared by registration and "Add a shop". */
+export type PayoutAccountDraft = Pick<RegistrationState['payout'], 'currency' | 'kesMethod' | 'mpesaPhone' | 'kenyanBank' | 'nigerianBank'>
+
+export const emptyPayoutAccount = (mpesaPhone = ''): PayoutAccountDraft => ({
+  currency: 'KES',
+  kesMethod: 'mpesa',
+  mpesaPhone,
+  kenyanBank: emptyBank(),
+  nigerianBank: emptyBank(),
+})
+
+/** What the "Pay to" card shows, or null when nothing valid is set yet. */
+export function describePayTo(p: PayoutAccountDraft, ownerName = '') {
+  const bankCard = (b: BankAccount) => (b.bank
+    ? { kind: 'bank' as const, method: b.bank, account: maskAccountNumber(b.accountNumber), title: `${b.bank} · ${maskAccountNumber(b.accountNumber)}`, detail: `Account name ${b.accountName.toUpperCase()}` }
+    : null)
+  if (p.currency === 'NGN') return bankCard(p.nigerianBank)
+  if (p.kesMethod === 'bank') return bankCard(p.kenyanBank)
+  if (!isKenyanMobile(p.mpesaPhone)) return null
+  return {
+    kind: 'mpesa' as const,
+    method: 'M-Pesa',
+    account: maskKenyanMobile(p.mpesaPhone),
+    title: `M-Pesa · ${formatKenyanMobile(p.mpesaPhone)}`,
+    // TODO: show the name M-Pesa returns for the number once the API exists.
+    detail: ownerName.trim() ? `Registered to ${ownerName.trim().toUpperCase()}` : 'Kenyan shillings, straight to your phone',
+  }
+}
