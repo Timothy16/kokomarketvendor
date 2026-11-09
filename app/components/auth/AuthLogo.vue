@@ -3,7 +3,7 @@ const props = withDefaults(defineProps<{ tone?: 'dark' | 'light' }>(), { tone: '
 
 // On white (vendor app) the design uses a light tile with a green mark. Until that file
 // is added to public/images/demo, fall back to the dark tile with the white mark.
-const { failed, imageRef, onError } = useImageFallback('/images/demo/logo-mark-green.svg')
+const { failed, imageRef, onError } = useImageFallback('/images/demo/logo-mark-green.png')
 const lightTile = computed(() => props.tone === 'light' && !failed.value)
 </script>
 
@@ -16,7 +16,7 @@ const lightTile = computed(() => props.tone === 'light' && !failed.value)
       <NuxtImg
         v-if="lightTile"
         ref="imageRef"
-        src="/images/demo/logo-mark-green.svg"
+        src="/images/demo/logo-mark-green.png"
         alt=""
         width="22"
         height="22"

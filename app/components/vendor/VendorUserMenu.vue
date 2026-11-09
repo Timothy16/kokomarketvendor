@@ -21,6 +21,7 @@ const itemClass = 'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-
           alt=""
           width="36"
           height="36"
+          densities="x1 x2"
           class="size-9 shrink-0 rounded-full object-cover"
           @error="onError"
         />

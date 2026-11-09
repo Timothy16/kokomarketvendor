@@ -16,17 +16,25 @@ const coverRef = cover.imageRef
   <li class="flex flex-col overflow-hidden rounded-card border border-line bg-surface">
     <!-- Cover, logo and status -->
     <div class="relative h-[108px] shrink-0 bg-g-100">
-      <!-- Plain img: covers can be blob: previews of new uploads, which @nuxt/image can't process. -->
+      <!-- Uploaded previews are blob: URLs, which @nuxt/image can't process: plain img for those. -->
       <img
-        v-if="shop.coverUrl && !cover.failed.value"
+        v-if="shop.coverUrl.startsWith('blob:')"
+        :src="shop.coverUrl"
+        alt=""
+        class="size-full object-cover"
+      >
+      <NuxtImg
+        v-else-if="shop.coverUrl && !cover.failed.value"
         ref="coverRef"
         :src="shop.coverUrl"
         alt=""
-        width="1200"
-        height="600"
+        width="600"
+        height="108"
+        densities="x1 x2"
+        fit="cover"
         class="size-full object-cover"
         @error="cover.onError"
-      >
+      />
       <span
         v-else
         class="grid size-full place-items-center text-g-500"
