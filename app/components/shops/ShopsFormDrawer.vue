@@ -52,6 +52,16 @@ function blankForm(): Form {
 const asUpload = (url: string): ImageUpload | null => (url ? { fileName: '', previewUrl: url } : null)
 const samePayout = (a: ShopPayout, b: ShopPayout) => a.method === b.method && a.account === b.account && a.currency === b.currency
 
+// The map is heavy to start; wait until the panel has slid in so the motion stays smooth.
+const mapReady = ref(false)
+let mapTimer: ReturnType<typeof setTimeout> | undefined
+watch(open, (value) => {
+  clearTimeout(mapTimer)
+  if (value) mapTimer = setTimeout(() => (mapReady.value = true), 650)
+  else mapReady.value = false
+})
+onBeforeUnmount(() => clearTimeout(mapTimer))
+
 // Fresh form each time the panel opens.
 watch(open, (value) => {
   if (!value) return
@@ -197,11 +207,16 @@ async function onSave() {
       />
 
       <RegisterShopMap
-        v-if="open"
+        v-if="mapReady"
         v-model:location="form.location"
         v-model:moved="form.locationMoved"
         :area="form.area"
         :landmark="form.landmark"
+      />
+      <div
+        v-else
+        class="h-40 rounded-input border border-line bg-chip sm:h-[146px]"
+        aria-hidden="true"
       />
 
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

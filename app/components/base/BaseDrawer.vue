@@ -1,39 +1,41 @@
 <script setup lang="ts">
 /**
- * Side panel on the native <dialog>: 520 wide from the right with `shadow-drawer`,
- * header / scrolling body / sticky footer. Full screen on phones.
+ * Side panel on the native <dialog>: header / scrolling body / sticky footer.
+ * Desktop: 520 wide, slides in from the right with `shadow-drawer`.
+ * Phones: full-screen sheet that rises from the bottom.
+ * The backdrop fades, the panel glides in (700ms, out-expo) and the content follows a beat later.
  */
 defineProps<{ title: string }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const dialog = ref<HTMLDialogElement | null>(null)
 const titleId = useId()
-
-watch(open, (value) => {
-  const el = dialog.value
-  if (!el) return
-  if (value && !el.open) el.showModal()
-  if (!value && el.open) el.close()
-}, { flush: 'post' })
-
-onMounted(() => {
-  if (open.value) dialog.value?.showModal()
-})
-
-function onClick(event: MouseEvent) {
-  if (event.target === dialog.value) open.value = false
-}
+const { visible, onCancel } = useDialogTransition(dialog, open)
 </script>
 
 <template>
   <dialog
     ref="dialog"
     :aria-labelledby="titleId"
-    class="m-0 ml-auto h-dvh max-h-none w-full max-w-none bg-transparent p-0 text-ink backdrop:bg-overlay sm:w-drawer"
+    class="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden bg-transparent p-0 text-ink backdrop:bg-transparent"
+    @cancel="onCancel"
     @close="open = false"
-    @click="onClick"
   >
-    <div class="flex h-full flex-col bg-surface shadow-drawer">
+    <!-- Overlay: fades in, click to close -->
+    <div
+      class="absolute inset-0 bg-overlay transition-opacity ease-out"
+      :class="visible ? 'opacity-100 duration-500' : 'opacity-0 duration-300'"
+      aria-hidden="true"
+      @click="open = false"
+    />
+
+    <!-- Panel -->
+    <div
+      class="absolute inset-x-0 bottom-0 top-0 flex flex-col bg-surface shadow-drawer transition-transform will-change-transform sm:left-auto sm:w-drawer"
+      :class="visible
+        ? 'translate-x-0 translate-y-0 duration-700 ease-out-expo'
+        : 'translate-y-full duration-300 ease-in sm:translate-x-full sm:translate-y-0'"
+    >
       <header class="flex items-center justify-between gap-4 border-b border-line px-5 pb-4 pt-[max(16px,env(safe-area-inset-top))] sm:px-7 sm:pb-5 sm:pt-6">
         <h2
           :id="titleId"
@@ -52,13 +54,17 @@ function onClick(event: MouseEvent) {
         </BaseButton>
       </header>
 
-      <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-7 sm:py-6">
+      <!-- Content settles in just after the panel -->
+      <div
+        class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 transition-[opacity,transform] sm:px-7 sm:py-6"
+        :class="visible ? 'translate-y-0 opacity-100 delay-150 duration-500 ease-out-expo' : 'translate-y-2 opacity-0 duration-150'"
+      >
         <slot />
       </div>
 
       <footer
         v-if="$slots.footer"
-        class="flex gap-3 border-t border-line px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-6 sm:pt-5"
+        class="flex gap-3 border-t border-line bg-surface px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 sm:px-7 sm:pb-6 sm:pt-5"
       >
         <slot name="footer" />
       </footer>
