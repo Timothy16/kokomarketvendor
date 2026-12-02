@@ -12,12 +12,18 @@ const props = withDefaults(
     hint?: string
     /** Shows a grey "Optional" tag next to the label. */
     optional?: boolean
+    /** Soft text after the label, e.g. "shown to customers". */
+    note?: string
+    /** Keep the label for screen readers only (a card title already names the field). */
+    labelHidden?: boolean
   }>(),
   {
     type: 'text',
     error: '',
     hint: '',
     optional: false,
+    note: '',
+    labelHidden: false,
   },
 )
 
@@ -47,8 +53,15 @@ defineExpose({ focus: () => input.value?.focus() })
     <label
       :for="id"
       class="mb-[7px] flex items-center gap-2 text-label leading-[normal] text-ink"
+      :class="{ 'sr-only': labelHidden }"
     >
-      {{ label }}
+      <span>
+        {{ label }}
+        <span
+          v-if="note"
+          class="font-normal text-faint"
+        >{{ note }}</span>
+      </span>
       <BaseTag
         v-if="optional"
         size="sm"
@@ -63,9 +76,20 @@ defineExpose({ focus: () => input.value?.focus() })
         :aria-invalid="error ? 'true' : undefined"
         :aria-describedby="describedBy"
         class="block h-[54px] w-full rounded-input border bg-surface px-[14px] text-base leading-[normal] text-ink outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-placeholder focus:border-[1.5px] focus:px-[13.5px] sm:text-[15.5px]"
-        :class="[stateClass, { 'pr-[42px] focus:pr-[41.5px]': slots.trailing }]"
+        :class="[
+          stateClass,
+          { 'pr-[42px] focus:pr-[41.5px]': slots.trailing },
+          slots.leading ? 'pl-[46px] focus:pl-[45.5px]' : '',
+        ]"
         v-bind="$attrs"
       >
+      <!-- Leading icon or short prefix ("KSh"); keep it under ~24px wide. -->
+      <div
+        v-if="slots.leading"
+        class="pointer-events-none absolute inset-y-0 left-[14px] flex items-center text-soft"
+      >
+        <slot name="leading" />
+      </div>
       <div
         v-if="slots.trailing"
         class="absolute inset-y-0 right-1.5 flex items-center"

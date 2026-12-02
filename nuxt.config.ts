@@ -38,6 +38,8 @@ export default defineNuxtConfig({
   routeRules: {
     '/account/review': { redirect: '/dashboard' },
     '/account/setup': { redirect: '/dashboard' },
+    // Settings opens on its first tab.
+    '/settings': { redirect: '/settings/profile' },
   },
 
   compatibilityDate: '2025-07-15',

@@ -30,6 +30,8 @@ export interface VendorShop {
   status: 'setting-up' | 'live'
   /** Open right now, from the shop's opening hours. */
   open: boolean
+  /** Paused by the vendor: an ISO time, 'manual' (until turned back on) or null. */
+  pausedUntil: string | null
   payout: ShopPayout
   setup: {
     menuItemCount: number
@@ -101,6 +103,7 @@ function kilimani(): VendorShop {
     coverUrl: DEMO_IMAGES.coverKilimani,
     status: 'live',
     open: true,
+    pausedUntil: null,
     payout: { method: 'M-Pesa', account: '+254 712 ••• 678', currency: 'KES', frequency: 'instant' },
     setup: {
       menuItemCount: 32,
@@ -133,6 +136,7 @@ function westlands(): VendorShop {
     coverUrl: DEMO_IMAGES.coverWestlands,
     status: 'setting-up',
     open: false,
+    pausedUntil: null,
     payout: { method: 'Equity Bank', account: '••• 7731', currency: 'KES', frequency: 'daily' },
     setup: {
       menuItemCount: 0,
@@ -256,6 +260,7 @@ export function useVendorAccount() {
       id,
       status: 'setting-up',
       open: false,
+      pausedUntil: null,
       setup: { menuItemCount: 0, openingHours: '', staffNumbers: [], packagingFee: null, photosAdded: Boolean(shop.logoUrl && shop.coverUrl) },
       today: emptyToday(),
     })
@@ -277,7 +282,36 @@ export function useVendorAccount() {
    * On screen only. TODO: connect API (pausing a shop overrides its opening hours).
    */
   function setShopsOpen(open: boolean) {
-    shopsInView.value.filter(s => s.status === 'live').forEach(s => (s.open = open))
+    shopsInView.value.filter(s => s.status === 'live').forEach((s) => {
+      s.open = open
+      s.pausedUntil = open ? null : 'manual'
+    })
+  }
+
+  /** "Pause the shop" on the Hours tab: minutes, 'today' (rest of today) or 'manual'. On screen only. */
+  function pauseShop(id: string, length: number | 'today' | 'manual') {
+    const shop = shops.value.find(s => s.id === id)
+    if (!shop) return
+    // TODO: connect API: pause the shop (and resume it automatically when the time is up).
+    shop.open = false
+    if (length === 'manual') {
+      shop.pausedUntil = 'manual'
+    }
+    else if (length === 'today') {
+      const end = new Date()
+      end.setHours(23, 59, 0, 0)
+      shop.pausedUntil = end.toISOString()
+    }
+    else {
+      shop.pausedUntil = new Date(Date.now() + length * 60_000).toISOString()
+    }
+  }
+
+  function resumeShop(id: string) {
+    const shop = shops.value.find(s => s.id === id)
+    if (!shop) return
+    shop.open = true
+    shop.pausedUntil = null
   }
 
   async function goLive(id: string) {
@@ -311,6 +345,8 @@ export function useVendorAccount() {
     addShop,
     updateShop,
     setShopsOpen,
+    pauseShop,
+    resumeShop,
     goLive,
     logOut,
     setPreviewState,

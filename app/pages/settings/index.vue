@@ -1,10 +1,8 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'vendor', vendorTitle: 'Settings' })
+// Settings opens on its first tab (also covered by a route rule for full page loads).
+definePageMeta({ redirect: '/settings/profile' })
 </script>
 
 <template>
-  <AppPlaceholderPage
-    title="Settings"
-    embedded
-  />
+  <div />
 </template>

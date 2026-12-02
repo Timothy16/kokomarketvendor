@@ -7,10 +7,12 @@ withDefaults(
     label: string
     /** Shows a soft "optional" after the label, as in the design. */
     optional?: boolean
+    /** Soft text after the label, e.g. "shown to customers". */
+    note?: string
     rows?: number
     error?: string
   }>(),
-  { optional: false, rows: 4, error: '' },
+  { optional: false, note: '', rows: 4, error: '' },
 )
 
 const model = defineModel<string>({ default: '' })
@@ -24,9 +26,9 @@ const model = defineModel<string>({ default: '' })
     >
       {{ label }}
       <span
-        v-if="optional"
+        v-if="optional || note"
         class="font-normal text-faint"
-      >optional</span>
+      >{{ note || 'optional' }}</span>
     </label>
     <textarea
       :id="id"

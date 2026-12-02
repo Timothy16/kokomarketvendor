@@ -43,5 +43,6 @@ const titleTag = computed(() => route.meta.vendorTitleTag?.() ?? null)
       </div>
     </div>
     <VendorBottomNav class="lg:hidden" />
+    <VendorToast />
   </div>
 </template>

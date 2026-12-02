@@ -2,8 +2,8 @@
 defineOptions({ inheritAttrs: false })
 
 withDefaults(
-  defineProps<{ id: string, label: string, error?: string }>(),
-  { error: '' },
+  defineProps<{ id: string, label: string, error?: string, note?: string }>(),
+  { error: '', note: '' },
 )
 
 /** Local number without the country code, e.g. "712 345 678". Kenya (+254) only. */
@@ -15,7 +15,10 @@ const model = defineModel<string>({ default: '' })
     <label
       :for="id"
       class="mb-[7px] block text-label leading-[normal] text-ink"
-    >{{ label }}</label>
+    >{{ label }}<span
+      v-if="note"
+      class="ml-1 font-normal text-faint"
+    > {{ note }}</span></label>
     <div
       class="flex h-[54px] overflow-hidden rounded-input border bg-surface transition-[border-color,box-shadow] duration-150 focus-within:shadow-focus"
       :class="error ? 'border-danger-solid' : 'border-field focus-within:border-g-500'"
