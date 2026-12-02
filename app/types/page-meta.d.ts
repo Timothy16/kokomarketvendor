@@ -5,6 +5,12 @@ declare module '#app' {
     topbarAction?: { label: string, to: string }
     /** Top-bar title. A function can use composables, e.g. the owner's name. */
     vendorTitle?: string | (() => string)
+    /** Breadcrumb before the title, e.g. "Complaints ›" on a case page. */
+    vendorParent?: { label: string, to: string }
+    /** Status tag after the title, e.g. "Needs your reply" on a case page. */
+    vendorTitleTag?: () => { label: string, tone: 'warning' | 'danger' | 'neutral' | 'success' | 'brand' } | null
+    /** false hides the "Receiving orders" pill and "Shop open" switch (case pages). */
+    topbarStatus?: boolean
   }
 }
 

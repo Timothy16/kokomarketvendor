@@ -24,6 +24,7 @@ const REVIEW_TAGS = {
  */
 export function useVendorNav() {
   const { account, isApproved, shops, shopsInView, selectedShop } = useVendorAccount()
+  const { needsReplyCount } = useComplaints()
   const route = useRoute()
 
   const badge = (count: number, tone: 'danger' | 'neutral') => (count > 0 ? { count, tone } : undefined)
@@ -49,7 +50,7 @@ export function useVendorNav() {
         to: '/complaints',
         icon: 'complaints',
         locked: false,
-        badge: badge(account.value.openComplaintCount, 'neutral'),
+        badge: badge(needsReplyCount.value, 'neutral'),
       })
     }
     list.push({ label: 'Settings', to: '/settings', icon: 'settings', locked: false })
@@ -66,8 +67,8 @@ export function useVendorNav() {
     const live = shopsInView.value.filter(s => s.status === 'live')
     const open = live.filter(s => s.open).length
     if (!live.length) return { receiving: false, label: 'No shops live yet', short: 'Not live' }
-    if (!open) return { receiving: false, label: selectedShop.value ? 'Closed now' : 'All shops closed now', short: 'Closed' }
-    if (selectedShop.value) return { receiving: true, label: 'Receiving orders · shop open', short: 'Open' }
+    if (!open) return { receiving: false, label: 'Orders paused', short: 'Paused' }
+    if (selectedShop.value || live.length === 1) return { receiving: true, label: 'Receiving orders', short: 'Open' }
     return {
       receiving: true,
       label: `Receiving orders · ${open} ${open === 1 ? 'shop' : 'shops'} open`,
@@ -82,7 +83,14 @@ export function useVendorNav() {
     return count ? `${count} WhatsApp · SMS · email` : 'Not set up yet'
   })
 
-  return { items, isActive, reviewTag, ordersStatus, alertsLabel }
+  /** "Shop open" switch: on when every live shop in view is open. */
+  const shopsOpen = computed(() => {
+    const live = shopsInView.value.filter(s => s.status === 'live')
+    return live.length > 0 && live.every(s => s.open)
+  })
+  const hasLiveShop = computed(() => shopsInView.value.some(s => s.status === 'live'))
+
+  return { items, isActive, reviewTag, ordersStatus, alertsLabel, shopsOpen, hasLiveShop }
 }
 
 /**

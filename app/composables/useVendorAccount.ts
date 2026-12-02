@@ -73,8 +73,6 @@ export interface VendorAccount {
   contactsVerified: boolean
   /** New orders waiting to be accepted (sidebar badge). */
   newOrderCount: number
-  /** Open complaints (sidebar badge). */
-  openComplaintCount: number
   shops: VendorShop[]
 }
 
@@ -173,7 +171,6 @@ function approvedSample(): VendorAccount {
     documentsTotal: 4,
     contactsVerified: true,
     newOrderCount: 1,
-    openComplaintCount: 1,
     shops: [kilimani(), westlands()],
   }
 }
@@ -189,7 +186,6 @@ function inReviewSample(): VendorAccount {
     status: 'in-review',
     documentsUploaded: 1,
     newOrderCount: 0,
-    openComplaintCount: 0,
     shops: [shop],
   }
 }
@@ -276,6 +272,14 @@ export function useVendorAccount() {
     }
   }
 
+  /**
+   * "Shop open" switch in the top bar: opens or pauses the live shops in view.
+   * On screen only. TODO: connect API (pausing a shop overrides its opening hours).
+   */
+  function setShopsOpen(open: boolean) {
+    shopsInView.value.filter(s => s.status === 'live').forEach(s => (s.open = open))
+  }
+
   async function goLive(id: string) {
     // TODO: connect API: publish the shop.
     await new Promise(resolve => setTimeout(resolve, 800))
@@ -306,6 +310,7 @@ export function useVendorAccount() {
     markSubmitted,
     addShop,
     updateShop,
+    setShopsOpen,
     goLive,
     logOut,
     setPreviewState,

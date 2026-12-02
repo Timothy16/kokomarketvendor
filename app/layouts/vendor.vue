@@ -1,5 +1,8 @@
 <script setup lang="ts">
 const title = useVendorTitle()
+const route = useRoute()
+const parent = computed(() => route.meta.vendorParent)
+const titleTag = computed(() => route.meta.vendorTitleTag?.() ?? null)
 </script>
 
 <!--
@@ -14,9 +17,27 @@ const title = useVendorTitle()
         <VendorTopBar />
         <main class="flex-1 px-4 pb-[calc(80px+32px+env(safe-area-inset-bottom))] pt-5 md:px-8 md:pt-7 lg:overflow-y-auto lg:pb-10">
           <!-- On desktop the title is in the top bar. -->
-          <h1 class="mb-5 text-[22px] font-extrabold leading-[1.2] tracking-[-0.03em] text-ink lg:hidden">
-            {{ title }}
-          </h1>
+          <div class="mb-5 lg:hidden">
+            <NuxtLink
+              v-if="parent"
+              :to="parent.to"
+              class="mb-1.5 inline-flex items-center gap-1 rounded-sm text-sm font-semibold text-g-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+            >
+              <IconChevronLeft :size="16" />
+              {{ parent.label }}
+            </NuxtLink>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <h1 class="text-[22px] font-extrabold leading-[1.2] tracking-[-0.03em] text-ink">
+                {{ title }}
+              </h1>
+              <BaseTag
+                v-if="titleTag"
+                :tone="titleTag.tone"
+              >
+                {{ titleTag.label }}
+              </BaseTag>
+            </div>
+          </div>
           <slot />
         </main>
       </div>
