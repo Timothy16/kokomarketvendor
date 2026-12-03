@@ -20,3 +20,9 @@ export function greeting(date = new Date()) {
 /** "Friday": today's weekday in Nairobi, for "+5 vs last Friday". */
 export const nairobiWeekday = (date = new Date()) =>
   date.toLocaleDateString('en-GB', { timeZone: NAIROBI_TIME_ZONE, weekday: 'long' })
+
+/** A menu price: "KSh 1,260", or "KSh 892.50" when it has cents (pickup and delivery prices can). */
+export function formatPrice(amount: number) {
+  if (Number.isInteger(amount)) return formatKsh(amount)
+  return `KSh ${amount.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}

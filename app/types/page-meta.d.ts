@@ -11,6 +11,8 @@ declare module '#app' {
     vendorTitleTag?: () => { label: string, tone: 'warning' | 'danger' | 'neutral' | 'success' | 'brand' } | null
     /** false hides the "Receiving orders" pill and "Shop open" switch (case pages). */
     topbarStatus?: boolean
+    /** Grey note shown instead of the shop status, e.g. Menu → "Each shop has its own menu". */
+    topbarNote?: string
   }
 }
 

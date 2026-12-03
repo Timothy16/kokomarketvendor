@@ -42,6 +42,8 @@ const { visible, onCancel } = useDialogTransition(dialog, open)
       >
         <header class="flex items-start gap-4 px-5 pb-1 pt-6 sm:px-8 sm:pt-8">
           <div class="min-w-0 flex-1">
+            <!-- Optional icon above the title (e.g. the Packaging fee bag). -->
+            <slot name="icon" />
             <h2
               :id="titleId"
               class="text-[22px] font-extrabold leading-[1.2] tracking-[-0.03em] text-ink sm:text-h2 sm:leading-[1.2]"

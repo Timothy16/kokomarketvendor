@@ -10,6 +10,7 @@ const action = computed(() => route.meta.topbarAction)
 const parent = computed(() => route.meta.vendorParent)
 const titleTag = computed(() => route.meta.vendorTitleTag?.() ?? null)
 const showStatus = computed(() => route.meta.topbarStatus !== false)
+const note = computed(() => route.meta.topbarNote)
 
 const open = computed({
   get: () => shopsOpen.value,
@@ -48,7 +49,13 @@ const open = computed({
     />
 
     <div class="flex shrink-0 items-center gap-2.5 md:gap-4">
-      <template v-if="showStatus">
+      <p
+        v-if="note"
+        class="hidden h-[34px] items-center rounded-badge bg-chip px-3 text-sm font-semibold text-soft md:flex"
+      >
+        {{ note }}
+      </p>
+      <template v-else-if="showStatus">
         <BaseButton
           v-if="action && isApproved"
           :to="action.to"
