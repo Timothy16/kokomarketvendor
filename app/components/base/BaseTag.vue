@@ -1,5 +1,5 @@
 <script setup lang="ts">
-type Tone = 'warning' | 'danger' | 'neutral' | 'success' | 'brand' | 'info'
+type Tone = 'warning' | 'danger' | 'neutral' | 'success' | 'brand' | 'info' | 'purple'
 
 withDefaults(defineProps<{ tone?: Tone, size?: 'sm' | 'md' }>(), { tone: 'neutral', size: 'md' })
 
@@ -10,6 +10,7 @@ const toneClass: Record<Tone, string> = {
   success: 'bg-success-bg text-success',
   brand: 'bg-g-50 text-g-700',
   info: 'bg-info-bg text-info',
+  purple: 'bg-duplicate-bg text-duplicate',
 }
 </script>
 

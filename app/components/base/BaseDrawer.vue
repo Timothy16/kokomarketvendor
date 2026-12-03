@@ -5,7 +5,7 @@
  * Phones: full-screen sheet that rises from the bottom.
  * The backdrop fades, the panel glides in (700ms, out-expo) and the content follows a beat later.
  */
-defineProps<{ title: string }>()
+withDefaults(defineProps<{ title: string, description?: string }>(), { description: '' })
 
 const open = defineModel<boolean>('open', { default: false })
 const dialog = ref<HTMLDialogElement | null>(null)
@@ -37,12 +37,22 @@ const { visible, onCancel } = useDialogTransition(dialog, open)
         : 'translate-y-full duration-300 ease-in sm:translate-x-full sm:translate-y-0'"
     >
       <header class="flex items-center justify-between gap-4 border-b border-line px-5 pb-4 pt-[max(16px,env(safe-area-inset-top))] sm:px-7 sm:pb-5 sm:pt-6">
-        <h2
-          :id="titleId"
-          class="text-[22px] font-extrabold leading-[1.2] tracking-[-0.03em] text-ink sm:text-h2 sm:leading-[1.2]"
-        >
-          {{ title }}
-        </h2>
+        <div class="min-w-0 flex-1">
+          <h2
+            :id="titleId"
+            class="text-[22px] font-extrabold leading-[1.2] tracking-[-0.03em] text-ink sm:text-h2 sm:leading-[1.2]"
+          >
+            {{ title }}
+          </h2>
+          <p
+            v-if="description"
+            class="mt-1 text-sm text-soft sm:text-[15px]"
+          >
+            {{ description }}
+          </p>
+        </div>
+        <!-- Optional tag or action beside the close button -->
+        <slot name="aside" />
         <BaseButton
           variant="secondary"
           size="icon"

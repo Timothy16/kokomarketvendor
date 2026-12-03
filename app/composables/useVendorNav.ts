@@ -25,6 +25,7 @@ const REVIEW_TAGS = {
 export function useVendorNav() {
   const { account, isApproved, shops, shopsInView, selectedShop } = useVendorAccount()
   const { needsReplyCount } = useComplaints()
+  const { newCount } = useOrders()
   const route = useRoute()
 
   const badge = (count: number, tone: 'danger' | 'neutral') => (count > 0 ? { count, tone } : undefined)
@@ -38,7 +39,7 @@ export function useVendorNav() {
         to: '/orders',
         icon: 'orders',
         locked: !approved,
-        badge: approved ? badge(account.value.newOrderCount, 'danger') : undefined,
+        badge: approved ? badge(newCount.value, 'danger') : undefined,
       },
       { label: 'Menu', to: '/menu', icon: 'menu', locked: false },
       { label: 'Shops', to: '/shops', icon: 'shops', locked: false },
