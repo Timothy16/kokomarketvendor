@@ -76,6 +76,7 @@ export function useOnboarding() {
 
       const xhr = new XMLHttpRequest()
       xhr.open('POST', '/api/v1/vendor/onboarding/files')
+      xhr.withCredentials = true // credentials: 'include'
       xhr.responseType = 'json'
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable) onProgress?.(Math.min(99, Math.round((event.loaded / event.total) * 100)))

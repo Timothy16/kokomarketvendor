@@ -32,7 +32,8 @@ export function useApi() {
       return response._data as T
     }
     try {
-      return await $fetch<T>(url, options as never)
+      // Same-origin already sends cookies; 'include' keeps them if the API is ever called cross-site.
+      return await $fetch<T>(url, { credentials: 'include', ...options } as never)
     }
     catch (error) {
       // A signed-in vendor whose session ran out: back to Login with "Your session ended".
