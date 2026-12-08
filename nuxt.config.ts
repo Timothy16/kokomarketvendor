@@ -10,6 +10,9 @@ export default defineNuxtConfig({
 
   devtools: { enabled: true },
 
+  // The vendor API only accepts calls from allowed frontend origins; http://localhost:3100 is the dev one.
+  devServer: { port: 3100 },
+
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
