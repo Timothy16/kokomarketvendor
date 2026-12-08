@@ -119,8 +119,8 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         },
         {
           key: 'verify',
-          title: 'Verify phone and email',
-          description: 'Both confirmed when you signed up.',
+          title: 'Verify your email',
+          description: 'Confirmed when you signed up.',
           icon: 'shield',
           status: a.contactsVerified ? 'done' : 'todo',
           actionLabel: 'Verify',

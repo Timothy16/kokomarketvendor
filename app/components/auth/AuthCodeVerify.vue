@@ -2,20 +2,16 @@
 /**
  * "Enter the code we sent" screen, shared by registration and password reset.
  */
-const props = withDefaults(
-  defineProps<{
-    /** Masked phone, e.g. "+254 712 ••• 678". */
-    phone: string
-    sentToEmail?: boolean
-    backTo: string
-    topPrompt: string
-    /** Verifies the code; resolve true when it is correct. */
-    verify: (code: string) => Promise<boolean>
-    /** Sends a new code. */
-    resend: () => Promise<void>
-  }>(),
-  { sentToEmail: true },
-)
+const props = defineProps<{
+  /** The email the code went to. */
+  sentTo: string
+  backTo: string
+  topPrompt: string
+  /** Verifies the code: true when it is correct, false or a message when not. */
+  verify: (code: string) => Promise<boolean | string>
+  /** Sends a new code; a returned message means it failed. */
+  resend: () => Promise<string | undefined>
+}>()
 
 const emit = defineEmits<{ verified: [] }>()
 
@@ -43,11 +39,12 @@ async function onSubmit() {
   }
   pending.value = true
   try {
-    if (await props.verify(code.value)) {
+    const result = await props.verify(code.value)
+    if (result === true) {
       emit('verified')
     }
     else {
-      error.value = 'That code is not right. Check the SMS and try again.'
+      error.value = typeof result === 'string' ? result : 'That code is not right. Check the email and try again.'
       otp.value?.focus()
     }
   }
@@ -58,7 +55,11 @@ async function onSubmit() {
 
 async function onResend() {
   if (!canResend.value) return
-  await props.resend()
+  const problem = await props.resend()
+  if (problem) {
+    error.value = problem
+    return
+  }
   code.value = ''
   restart()
   resendStatus.value = 'We sent you a new code.'
@@ -95,10 +96,7 @@ onMounted(() => otp.value?.focus())
           Enter the code we sent
         </h1>
         <p class="mt-2 text-body text-soft md:text-[15.5px] md:leading-normal">
-          We sent a 6-digit code by SMS to <strong class="font-bold text-ink">{{ phone }}</strong>
-          <template v-if="sentToEmail">
-            and to your email
-          </template>.
+          We emailed a 6-digit code to <strong class="break-all font-bold text-ink">{{ sentTo }}</strong>. Check your spam folder too.
         </p>
 
         <BaseOtpInput

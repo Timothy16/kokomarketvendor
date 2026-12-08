@@ -23,6 +23,8 @@ export default defineNuxtConfig({
   css: ['~/assets/css/main.css'],
 
   runtimeConfig: {
+    // Koko Market API, server only (NUXT_API_BASE). The app calls it through server/api/v1.
+    apiBase: '',
     public: {
       // Set NUXT_PUBLIC_MAPTILER_KEY in .env. Restrict the key to your domains in the MapTiler dashboard.
       maptilerKey: '',

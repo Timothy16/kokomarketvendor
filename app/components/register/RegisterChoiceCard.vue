@@ -4,11 +4,11 @@ const props = withDefaults(
   defineProps<{
     value: string
     title: string
-    description: string
+    description?: string
     disabled?: boolean
     comingSoon?: boolean
   }>(),
-  { disabled: false, comingSoon: false },
+  { description: '', disabled: false, comingSoon: false },
 )
 
 const model = defineModel<string[]>({ default: () => [] })
@@ -43,6 +43,7 @@ const checked = computed(() => model.value.includes(props.value))
         :class="disabled ? 'text-faint' : 'text-ink'"
       >{{ title }}</span>
       <span
+        v-if="description"
         class="mt-0.5 block text-caption leading-[1.35]"
         :class="disabled ? 'text-faint' : 'text-soft'"
       >{{ description }}</span>

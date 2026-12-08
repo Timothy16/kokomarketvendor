@@ -4,8 +4,11 @@ useSeoMeta({ title: 'Enter the code · Koko Market for Business' })
 
 const { state, verifyCode, requestCode } = usePasswordReset()
 
+// Opened without an email (e.g. a new tab): start from the email step.
+if (!state.value.email) await navigateTo('/forgot-password', { replace: true })
+
 async function resend() {
-  await requestCode(state.value.identifier)
+  return requestCode(state.value.email)
 }
 
 async function onVerified() {
@@ -15,7 +18,7 @@ async function onVerified() {
 
 <template>
   <AuthCodeVerify
-    :phone="state.maskedPhone || '+254 712 ••• 678'"
+    :sent-to="state.email"
     back-to="/forgot-password"
     top-prompt="Remembered it?"
     :verify="verifyCode"

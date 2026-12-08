@@ -6,18 +6,20 @@
 type Channel = 'phone' | 'email'
 type Status = 'waiting' | 'active' | 'verified'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   channel: Channel
   status: Status
   /** Masked phone or the email address, shown in the title. */
   display: string
   /** Current raw value, used to prefill the change form. */
   value: string
-  /** Verifies the code; resolve true when it is correct. */
-  verify: (code: string) => Promise<boolean>
-  /** Sends a new code to the current value. */
-  resend: () => Promise<void>
-}>()
+  /** Verifies the code: true when it is correct, false or a message when not. */
+  verify: (code: string) => Promise<boolean | string>
+  /** Sends a new code to the current value; a returned message means it failed. */
+  resend: () => Promise<string | undefined>
+  /** Shows "Change number / Change email". */
+  canChange?: boolean
+}>(), { canChange: true })
 
 const emit = defineEmits<{
   'verified': []
@@ -63,12 +65,13 @@ async function submitCode() {
   if (pending.value) return
   pending.value = true
   try {
-    if (await props.verify(code.value)) {
+    const result = await props.verify(code.value)
+    if (result === true) {
       liveMessage.value = `${label.value} verified.`
       emit('verified')
     }
     else {
-      error.value = `That code is not right. Check the ${isPhone.value ? 'SMS' : 'email'} and try again.`
+      error.value = typeof result === 'string' ? result : `That code is not right. Check the ${isPhone.value ? 'SMS' : 'email'} and try again.`
       otp.value?.focus()
     }
   }
@@ -79,7 +82,11 @@ async function submitCode() {
 
 async function onResend() {
   if (!canResend.value) return
-  await props.resend()
+  const problem = await props.resend()
+  if (problem) {
+    error.value = problem
+    return
+  }
   code.value = ''
   restart()
   liveMessage.value = 'We sent you a new code.'
@@ -117,7 +124,11 @@ async function saveChange() {
   try {
     emit('update:value', draft.value.trim())
     await nextTick()
-    await props.resend()
+    const problem = await props.resend()
+    if (problem) {
+      draftError.value = problem
+      return
+    }
     code.value = ''
     restart()
     changing.value = false
@@ -247,14 +258,16 @@ async function saveChange() {
             v-else
             class="font-bold text-g-700"
           >Resend in {{ resendIn }}</span>
-          <span aria-hidden="true"> · </span>
-          <button
-            type="button"
-            class="rounded-sm font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
-            @click="startChange"
-          >
-            {{ isPhone ? 'Change number' : 'Change email' }}
-          </button>
+          <template v-if="canChange">
+            <span aria-hidden="true"> · </span>
+            <button
+              type="button"
+              class="rounded-sm font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+              @click="startChange"
+            >
+              {{ isPhone ? 'Change number' : 'Change email' }}
+            </button>
+          </template>
         </p>
       </template>
     </div>

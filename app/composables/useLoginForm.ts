@@ -1,3 +1,5 @@
+import type { VendorProfile } from '#shared/types/vendor-api'
+
 export interface LoginFields {
   identifier: string
   password: string
@@ -27,7 +29,21 @@ function validateField(name: FieldName, values: LoginFields): string {
  * Login form state, validation and submission.
  * Validates on submit, then on blur once the user has tried to submit.
  */
+/** The API takes an email, or a phone number as +2547…. */
+function toIdentifier(value: string) {
+  const v = value.trim()
+  if (v.includes('@')) return v.toLowerCase()
+  return isKenyanMobile(v) ? kenyanMobileE164(v) : v.replace(/[\s()-]/g, '')
+}
+
+/** Only same-site paths, so ?redirect= can't send the vendor elsewhere. */
+const safeRedirect = (value: unknown) =>
+  typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : ''
+
 export function useLoginForm() {
+  const api = useApi()
+  const session = useVendorSession()
+  const route = useRoute()
   const values = reactive<LoginFields>({ identifier: '', password: '' })
   const errors = reactive<FieldErrors>({})
   const submitted = ref(false)
@@ -63,13 +79,23 @@ export function useLoginForm() {
 
     pending.value = true
     try {
-      // TODO: connect auth API (e.g. $fetch('/api/auth/login', { method: 'POST', body: values }))
-      await new Promise(resolve => setTimeout(resolve, 900))
-      await navigateTo('/dashboard')
+      const profile = await api<VendorProfile>('/vendor/auth/login', {
+        method: 'POST',
+        body: { identifier: toIdentifier(values.identifier), password: values.password },
+      })
+      await session.setProfile(profile)
+      const redirect = safeRedirect(route.query.redirect)
+      const next = profile.hasSubmittedOnboarding
+        ? (redirect && !redirect.startsWith('/register') ? redirect : '/dashboard')
+        : (redirect.startsWith('/register/') ? redirect : '/register/business')
+      await navigateTo(next, { replace: true })
       return { ok: true }
     }
-    catch {
-      formError.value = 'We could not log you in. Check your details and try again.'
+    catch (error) {
+      const status = apiStatus(error)
+      formError.value = status === 400 || status === 401
+        ? 'Your email/phone or password is wrong. Check them and try again.'
+        : apiErrorMessage(error)
       return { ok: false }
     }
     finally {

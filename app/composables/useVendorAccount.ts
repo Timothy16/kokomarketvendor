@@ -1,4 +1,5 @@
 import type { Currency, DocumentKey, DocumentState, PayoutFrequency } from './useRegistration'
+import type { ShopApplication, VendorProfile } from '#shared/types/vendor-api'
 
 export interface TrackerStep {
   title: string
@@ -19,7 +20,10 @@ export interface ShopPayout {
 }
 
 export interface VendorShop {
+  /** App id. Sample shops keep their sample id so the sample menu and orders still show. */
   id: string
+  /** The shop's id in the API, once the vendor is signed in. */
+  apiId?: string
   name: string
   area: string
   landmark: string
@@ -210,8 +214,9 @@ export const payoutAccountLabel = (payout: ShopPayout) => `${payout.method} · $
  * Stubbed with sample data until the API exists.
  */
 export function useVendorAccount() {
-  // TODO: connect API: load the signed-in vendor's account.
+  // Sample data, with the signed-in vendor's name, shops and review status laid over it (applyProfile).
   const account = useState<VendorAccount>('vendor-account', approvedSample)
+  const nuxtApp = useNuxtApp()
 
   /** 'all' or a shop id. Only approved accounts with several shops can pick "All shops". */
   const selectedShopId = useState<string>('vendor-selected-shop', () => 'all')
@@ -228,25 +233,6 @@ export function useVendorAccount() {
 
   function selectShop(id: string) {
     selectedShopId.value = id
-  }
-
-  /** Called after "Submit for review": the new account with its first shop goes into review. */
-  function markSubmitted(details: {
-    brandName: string
-    shop: Pick<VendorShop, 'name' | 'area' | 'landmark' | 'phone' | 'logoUrl' | 'coverUrl' | 'payout'>
-    ownerName: string
-    photosAdded: boolean
-    documentsUploaded: number
-  }) {
-    const next = inReviewSample()
-    next.brandName = details.brandName.trim() || next.brandName
-    next.ownerName = details.ownerName.trim() || next.ownerName
-    next.submittedAt = new Date().toISOString()
-    next.documentsUploaded = details.documentsUploaded
-    Object.assign(next.shops[0]!, details.shop, { name: details.shop.name.trim() || next.shops[0]!.name })
-    next.shops[0]!.setup.photosAdded = details.photosAdded
-    account.value = next
-    selectedShopId.value = 'all'
   }
 
   /** Adds a shop after approval. It starts empty and is reviewed before it can go live. */
@@ -321,8 +307,42 @@ export function useVendorAccount() {
     if (shop) shop.status = 'live'
   }
 
+  /**
+   * The signed-in vendor from GET /vendor/me: real owner name, shop names and review status.
+   * Everything else (menu, orders, numbers, set-up) stays sample data until those APIs exist.
+   */
+  function applyProfile(me: VendorProfile, application: ShopApplication | null) {
+    const first = me.shops[0]
+    const approved = Boolean(first?.isApproved)
+    const next = approved ? approvedSample() : inReviewSample()
+    next.ownerName = me.fullName
+    // TODO: connect API: /vendor/me has no brand name yet; the first shop's name stands in.
+    next.brandName = first?.name ?? me.fullName
+    next.avatarUrl = ''
+    if (!approved) {
+      const status = (application?.status ?? first?.applicationStatus ?? '').toLowerCase()
+      next.status = ['rejected', 'declined', 'not_approved'].includes(status) ? 'not-approved' : 'in-review'
+      next.reason = application?.decisionReason ?? ''
+      next.submittedAt = application?.submittedAt ?? next.submittedAt
+    }
+    if (me.shops.length) {
+      next.shops = me.shops.map((shop, i) => {
+        const base = next.shops[i] ?? { ...(approved ? kilimani() : next.shops[0]!), id: `shop-${i + 1}` }
+        return { ...base, name: shop.name, apiId: shop.id }
+      })
+    }
+    account.value = next
+    selectedShopId.value = 'all'
+  }
+
+  /** Back to the sample account (after log out). */
+  function resetSample() {
+    account.value = approvedSample()
+    selectedShopId.value = 'all'
+  }
+
   async function logOut() {
-    // TODO: connect API: end the session.
+    await nuxtApp.runWithContext(() => useVendorSession().signOut())
     await navigateTo('/login')
   }
 
@@ -341,7 +361,8 @@ export function useVendorAccount() {
     selectedShop,
     shopsInView,
     selectShop,
-    markSubmitted,
+    applyProfile,
+    resetSample,
     addShop,
     updateShop,
     setShopsOpen,

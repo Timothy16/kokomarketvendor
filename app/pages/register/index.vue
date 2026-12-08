@@ -6,12 +6,14 @@ useSeoMeta({
 })
 
 const { state, validateAccount } = useRegistration()
+const { register } = useSignupAuth()
 const account = computed(() => state.value.account)
 const strength = usePasswordStrength(computed(() => account.value.password))
 
 const errors = ref<Record<string, string>>({})
 const submitted = ref(false)
 const pending = ref(false)
+const formError = ref('')
 
 watch(account, () => {
   if (submitted.value) errors.value = validateAccount()
@@ -26,12 +28,29 @@ async function onSubmit() {
     return
   }
   pending.value = true
-  // New details mean new codes, so both have to be verified again.
-  account.value.phoneVerified = false
+  formError.value = ''
+  // New details mean a new code, so the email has to be verified again.
   account.value.emailVerified = false
   try {
-    // TODO: connect API: create the account and send codes to the phone (SMS) and email.
-    await new Promise(resolve => setTimeout(resolve, 700))
+    const result = await register({
+      email: account.value.email.trim(),
+      fullName: account.value.ownerName.trim(),
+      phone: kenyanMobileE164(account.value.phone),
+      password: account.value.password,
+      termsAccepted: true,
+    })
+    if (!result.ok) {
+      if (result.field) {
+        errors.value = { ...errors.value, [result.field]: result.message }
+        document.getElementById(`account-${result.field}`)?.focus()
+      }
+      else {
+        formError.value = result.message
+        await nextTick()
+        document.getElementById('formError')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      }
+      return
+    }
     await navigateTo('/register/verify')
   }
   finally {
@@ -108,8 +127,16 @@ async function onSubmit() {
           class="rounded-sm font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
         >privacy policy</NuxtLink>.
       </BaseCheckbox>
+      <p
+        v-if="formError"
+        id="formError"
+        class="rounded-input bg-danger-bg px-4 py-3 text-caption text-danger"
+        role="alert"
+      >
+        {{ formError }}
+      </p>
       <BaseNote>
-        Next, we'll send a code to your phone and email to check they're yours.
+        Next, we'll email you a code to check the address is yours.
       </BaseNote>
     </div>
   </RegisterShell>

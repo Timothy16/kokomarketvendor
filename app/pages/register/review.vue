@@ -1,20 +1,34 @@
 <script setup lang="ts">
+import type { OnboardingSubmission, SubmitPayout } from '#shared/types/vendor-api'
+
 definePageMeta({ layout: 'auth' })
 useSeoMeta({ title: 'Check and submit · Koko Market for Business' })
 
-const { state, documentList, uploadedDocumentCount } = useRegistration()
+const { state, reset } = useRegistration()
+const { options, loadFiles, fileFor, submit } = useOnboarding()
+const session = useVendorSession()
 const or = (value: string) => value.trim() || '—'
+
+onMounted(() => loadFiles())
+
+const requirements = computed(() => options.data.value?.documentPolicy.requirements ?? [])
+const uploadedCount = computed(() => requirements.value.filter(r => fileFor(r.code)).length)
+
+const categoryNames = computed(() => {
+  const all = options.data.value?.categories ?? []
+  return state.value.business.categoryIds.map(id => all.find(c => c.id === id)?.name).filter(Boolean).join(', ')
+})
 
 const businessItems = computed(() => {
   const { business, account } = state.value
-  const verified = account.phoneVerified && account.emailVerified
-    ? 'phone and email verified'
-    : account.phoneVerified ? 'phone verified' : ''
   return [
     { label: 'Brand', value: or([business.brandName.trim(), business.country].filter(Boolean).join(' · ')) },
-    { label: 'Sells', value: or(business.sells.map(type => SELL_TYPE_LABELS[type]).join(', ')) },
-    { label: 'Owner', value: or([account.ownerName.trim(), verified].filter(Boolean).join(' · ')) },
-    { label: 'Documents', value: `${uploadedDocumentCount.value} of ${documentList.value.length} added (optional)` },
+    { label: 'Sells', value: or(categoryNames.value) },
+    { label: 'Owner', value: or([account.ownerName.trim(), account.emailVerified ? 'email verified' : ''].filter(Boolean).join(' · ')) },
+    {
+      label: 'Documents',
+      value: requirements.value.length ? `${uploadedCount.value} of ${requirements.value.length} added (optional)` : '—',
+    },
   ]
 })
 
@@ -23,29 +37,47 @@ const payoutLabel = computed(() => {
   const method = p.currency === 'NGN'
     ? p.nigerianBank.bank || 'Bank account'
     : p.kesMethod === 'mpesa' ? 'M-Pesa' : p.kenyanBank.bank || 'Bank account'
-  const frequency = PAYOUT_FREQUENCIES.find(f => f.value === p.frequency)?.title ?? ''
+  const frequency = PAYOUT_FREQUENCIES.find(f => f.value === p.frequency)?.title ?? p.frequency
   return [method, p.currency, frequency].filter(Boolean).join(' · ')
 })
 
 const shopItems = computed(() => [
+  { label: 'Area', value: or(state.value.shop.areaName) },
   { label: 'Landmark', value: or(state.value.shop.landmark.split(',')[0] ?? '') },
   { label: 'Payout', value: payoutLabel.value },
 ])
 
 const shopTitle = computed(() => ['Shop', state.value.shop.name.trim()].filter(Boolean).join(' · '))
 
-// Pricing example: customers pay 5% more for pickup and 10% more for delivery.
+// Pricing example: customers pay a little more for pickup and delivery (the API's commission rates).
 const LISTED_PRICE = 1000
-const formatKsh = (amount: number) => `KSh ${amount.toLocaleString('en-KE')}`
-
-const { markSubmitted } = useVendorAccount()
+const pickupRate = computed(() => (options.data.value?.commission.pickupRateBps ?? 500) / 10000)
+const deliveryRate = computed(() => (options.data.value?.commission.deliveryRateBps ?? 1000) / 10000)
+const percent = (rate: number) => `+${Math.round(rate * 1000) / 10}%`
 
 const error = ref('')
+const submitError = ref('')
 const pending = ref(false)
 
 watch(() => state.value.confirmed, (value) => {
   if (value) error.value = ''
 })
+
+function payoutBody(): SubmitPayout {
+  const p = state.value.payout
+  if (p.currency === 'KES' && p.kesMethod === 'mpesa') {
+    return { currency: 'KES', method: 'mpesa', frequency: p.frequency, phone: kenyanMobileE164(p.mpesaPhone) }
+  }
+  const bank = p.currency === 'NGN' ? p.nigerianBank : p.kenyanBank
+  return {
+    currency: p.currency,
+    method: 'bank',
+    frequency: p.frequency,
+    bankName: bank.bank,
+    accountName: bank.accountName.trim(),
+    accountNumber: digitsOnly(bank.accountNumber),
+  }
+}
 
 async function onSubmit() {
   if (!state.value.confirmed) {
@@ -53,32 +85,32 @@ async function onSubmit() {
     document.getElementById('review-confirm')?.focus()
     return
   }
+  const { business, shop } = state.value
+  const country = options.data.value?.countries.find(c => c.name === business.country)?.code ?? ONBOARDING_COUNTRY
+  const body: OnboardingSubmission = {
+    business: { brandName: business.brandName.trim(), country, categoryIds: business.categoryIds },
+    shop: {
+      market: options.data.value?.market.code ?? ONBOARDING_MARKET,
+      name: shop.name.trim(),
+      areaName: shop.areaName,
+      landmark: shop.landmark.trim(),
+      phone: kenyanMobileE164(shop.phone),
+    },
+    termsAccepted: true,
+    payout: payoutBody(),
+  }
   pending.value = true
+  submitError.value = ''
   try {
-    // TODO: connect API: submit the application.
-    await new Promise(resolve => setTimeout(resolve, 900))
-    const { business, shop, account, documents, payout } = state.value
-    const payTo = describePayTo(payout, account.ownerName)
-    markSubmitted({
-      brandName: business.brandName,
-      ownerName: account.ownerName,
-      shop: {
-        name: shop.name,
-        area: shop.area,
-        landmark: shop.landmark,
-        phone: shop.phone,
-        logoUrl: shop.logo?.previewUrl ?? '',
-        coverUrl: shop.cover?.previewUrl ?? '',
-        payout: {
-          method: payTo?.method ?? 'M-Pesa',
-          account: payTo?.account ?? '',
-          currency: payout.currency,
-          frequency: payout.frequency,
-        },
-      },
-      photosAdded: Boolean(shop.logo && shop.cover),
-      documentsUploaded: Object.values(documents).filter(d => d.status === 'uploaded').length,
-    })
+    const result = await submit(body)
+    if (!result.ok) {
+      submitError.value = result.message
+      await nextTick()
+      document.getElementById('submitError')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
+    reset()
+    await session.load(true)
     await navigateTo('/dashboard', { replace: true })
   }
   finally {
@@ -135,12 +167,12 @@ async function onSubmit() {
             <IconArrowRight :size="14" />
           </li>
           <li class="rounded-input bg-surface px-3 py-2.5 sm:flex-1 sm:py-3">
-            <span class="block text-[11.5px] leading-[1.3] text-soft">Pickup customers pay (+5%)</span>
-            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-g-700">{{ formatKsh(LISTED_PRICE * 1.05) }}</span>
+            <span class="block text-[11.5px] leading-[1.3] text-soft">Pickup customers pay ({{ percent(pickupRate) }})</span>
+            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-g-700">{{ formatKsh(LISTED_PRICE * (1 + pickupRate)) }}</span>
           </li>
           <li class="rounded-input bg-surface px-3 py-2.5 sm:flex-1 sm:py-3">
-            <span class="block text-[11.5px] leading-[1.3] text-soft">Delivery customers pay (+10%)</span>
-            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-g-700">{{ formatKsh(LISTED_PRICE * 1.1) }}</span>
+            <span class="block text-[11.5px] leading-[1.3] text-soft">Delivery customers pay ({{ percent(deliveryRate) }})</span>
+            <span class="mt-0.5 block text-[17px] font-bold leading-[normal] text-g-700">{{ formatKsh(LISTED_PRICE * (1 + deliveryRate)) }}</span>
           </li>
           <li
             class="hidden shrink-0 text-soft sm:block"
@@ -162,6 +194,15 @@ async function onSubmit() {
           Koko riders collect and deliver. The delivery fee is paid by the customer to Koko.
         </p>
       </section>
+
+      <p
+        v-if="submitError"
+        id="submitError"
+        class="rounded-input bg-danger-bg px-4 py-3 text-caption text-danger"
+        role="alert"
+      >
+        {{ submitError }}
+      </p>
 
       <BaseCheckbox
         id="review-confirm"

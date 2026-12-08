@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BankAccount, KesMethod, PayoutAccountDraft } from '~/composables/useRegistration'
+import type { BankAccount, Currency, KesMethod, PayoutAccountDraft } from '~/composables/useRegistration'
 
 /**
  * Currency (KES / NGN) and the "Pay to" card with its Change panel.
@@ -12,12 +12,25 @@ const props = withDefaults(
     error?: string
     /** In narrow places (the shop panel) the currency cards share the full width. */
     narrow?: boolean
+    /** Currencies to offer; the picker hides when there's only one. */
+    currencies?: readonly Currency[]
+    /** Ways to be paid in KES. */
+    kesMethods?: readonly KesMethod[]
   }>(),
-  { ownerName: '', error: '', narrow: false },
+  { ownerName: '', error: '', narrow: false, currencies: () => ['KES', 'NGN'], kesMethods: () => ['mpesa', 'bank'] },
 )
 
 const model = defineModel<PayoutAccountDraft>({ required: true })
 const panelOpen = ref(false)
+const currencyList = computed(() => CURRENCIES.filter(c => props.currencies.includes(c.code)))
+const mpesaOnly = computed(() => model.value.currency === 'KES' && props.kesMethods.length === 1 && props.kesMethods[0] === 'mpesa')
+
+// Keep the draft on a choice that's still offered.
+watchEffect(() => {
+  if (!props.currencies.includes(model.value.currency) && props.currencies[0]) model.value.currency = props.currencies[0]
+  if (!props.kesMethods.includes(model.value.kesMethod) && props.kesMethods[0]) model.value.kesMethod = props.kesMethods[0]
+})
+
 const payTo = computed(() => describePayTo(model.value, props.ownerName))
 
 function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBank: BankAccount, nigerianBank: BankAccount }) {
@@ -27,7 +40,7 @@ function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBa
 
 <template>
   <div class="flex flex-col gap-5 sm:gap-6">
-    <fieldset>
+    <fieldset v-if="currencyList.length > 1">
       <legend class="mb-[7px] text-label leading-[normal] text-ink">
         Currency
       </legend>
@@ -36,7 +49,7 @@ function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBa
         :class="{ 'sm:grid-cols-3': !narrow }"
       >
         <RegisterRadioCard
-          v-for="currency in CURRENCIES"
+          v-for="currency in currencyList"
           :key="currency.code"
           v-model="model.currency"
           :name="`${id}-currency`"
@@ -93,7 +106,7 @@ function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBa
               {{ model.currency === 'NGN' ? 'Add a Nigerian bank account' : 'Add where we should pay you' }}
             </p>
             <p class="mt-0.5 text-caption text-soft">
-              {{ model.currency === 'NGN' ? 'Naira payouts go to a bank account' : 'M-Pesa or a bank account' }}
+              {{ model.currency === 'NGN' ? 'Naira payouts go to a bank account' : mpesaOnly ? 'Your M-Pesa number, in Kenyan shillings' : 'M-Pesa or a bank account' }}
             </p>
           </template>
         </div>
@@ -123,6 +136,7 @@ function onPanelSave(value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBa
       :mpesa-phone="model.mpesaPhone"
       :kenyan-bank="model.kenyanBank"
       :nigerian-bank="model.nigerianBank"
+      :kes-methods="kesMethods"
       @save="onPanelSave"
     />
   </div>

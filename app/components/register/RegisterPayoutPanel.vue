@@ -6,13 +6,15 @@ import type { BankAccount, Currency, KesMethod } from '~/composables/useRegistra
  * KES: choose M-Pesa (any Kenyan number) or a Kenyan bank account. NGN: a Nigerian bank account.
  * Edits a copy and only saves on "Save".
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   currency: Currency
   kesMethod: KesMethod
   mpesaPhone: string
   kenyanBank: BankAccount
   nigerianBank: BankAccount
-}>()
+  /** Ways to be paid in KES; the M-Pesa / bank choice hides when there's only one. */
+  kesMethods?: readonly KesMethod[]
+}>(), { kesMethods: () => ['mpesa', 'bank'] })
 
 const emit = defineEmits<{
   save: [value: { kesMethod: KesMethod, mpesaPhone: string, kenyanBank: BankAccount, nigerianBank: BankAccount }]
@@ -28,17 +30,22 @@ const errors = ref<Record<string, string>>({})
 const isNaira = computed(() => props.currency === 'NGN')
 const showBank = computed(() => isNaira.value || method.value === 'bank')
 const banks = computed(() => (isNaira.value ? NIGERIAN_BANKS : KENYAN_BANKS))
-const title = computed(() => (isNaira.value ? 'Your Nigerian bank account' : 'Where should we pay you?'))
-const description = computed(() =>
-  isNaira.value
-    ? 'Naira payouts go to a Nigerian bank account. The name must match your business or your ID.'
-    : 'M-Pesa or a Kenyan bank account, paid in Kenyan shillings.',
-)
+const oneKesMethod = computed(() => props.kesMethods.length === 1)
+const title = computed(() => {
+  if (isNaira.value) return 'Your Nigerian bank account'
+  if (oneKesMethod.value && props.kesMethods[0] === 'mpesa') return 'Your M-Pesa number'
+  return 'Where should we pay you?'
+})
+const description = computed(() => {
+  if (isNaira.value) return 'Naira payouts go to a Nigerian bank account. The name must match your business or your ID.'
+  if (oneKesMethod.value && props.kesMethods[0] === 'mpesa') return 'We pay in Kenyan shillings, straight to this M-Pesa number.'
+  return 'M-Pesa or a Kenyan bank account, paid in Kenyan shillings.'
+})
 
 // Fresh copy each time the panel opens.
 watch(open, (value) => {
   if (!value) return
-  method.value = props.kesMethod
+  method.value = props.kesMethods.includes(props.kesMethod) ? props.kesMethod : props.kesMethods[0] ?? 'mpesa'
   phone.value = props.mpesaPhone
   bank.value = { ...(isNaira.value ? props.nigerianBank : props.kenyanBank) }
   errors.value = {}
@@ -73,7 +80,7 @@ function onSave() {
       class="flex flex-col gap-4"
       @keydown.enter.prevent="onSave"
     >
-      <fieldset v-if="!isNaira">
+      <fieldset v-if="!isNaira && !oneKesMethod">
         <legend class="sr-only">
           Payout method
         </legend>

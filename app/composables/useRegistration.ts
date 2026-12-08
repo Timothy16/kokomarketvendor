@@ -1,6 +1,5 @@
 import { MIN_PASSWORD_LEVEL, scorePassword } from './usePasswordStrength'
 
-export type SellType = 'restaurant' | 'groceries' | 'liquor'
 export type Country = 'Kenya' | 'Nigeria'
 export type DocumentKey = 'registration' | 'tax' | 'id' | 'food'
 export type DocumentStatus = 'empty' | 'uploading' | 'uploaded' | 'rejected'
@@ -18,6 +17,7 @@ export interface DocumentState {
 
 export interface ImageUpload {
   fileName: string
+  /** Local preview; empty after a page refresh (the file is already on the server). */
   previewUrl: string
 }
 
@@ -37,28 +37,26 @@ export interface RegistrationState {
     ownerName: string
     phone: string
     email: string
+    /** Never saved in the browser. */
     password: string
     acceptedTerms: boolean
-    phoneVerified: boolean
     emailVerified: boolean
   }
   business: {
     brandName: string
+    /** Country name from the options API ("Kenya"). */
     country: Country
-    registeredName: string
-    sells: SellType[]
+    /** Category ids from the options API. */
+    categoryIds: string[]
   }
-  documents: Record<DocumentKey, DocumentState>
+  /** Upload state per document code (documentPolicy.requirements[].code). Rebuilt from the API. */
+  documents: Record<string, DocumentState>
   shop: {
     name: string
     /** True once the vendor types their own shop name, so we stop suggesting one. */
     nameEdited: boolean
-    area: string
+    areaName: string
     landmark: string
-    /** Pin position; null until the map has placed it. */
-    location: MapPoint | null
-    /** True once the vendor moves the pin, so landmark search stops moving it. */
-    locationMoved: boolean
     phone: string
     logo: ImageUpload | null
     cover: ImageUpload | null
@@ -87,12 +85,6 @@ export const REGISTER_STEPS = [
 export type RegisterStepKey = (typeof REGISTER_STEPS)[number]['key']
 
 export const COUNTRIES: readonly Country[] = ['Kenya', 'Nigeria']
-
-export const SELL_TYPE_LABELS: Record<SellType, string> = {
-  restaurant: 'Restaurant',
-  groceries: 'Groceries',
-  liquor: 'Liquor',
-}
 
 export const NAIROBI_AREAS = [
   'CBD', 'Embakasi', 'Karen', 'Kasarani', 'Kileleshwa', 'Kilimani', 'Langata', 'Lavington',
@@ -149,7 +141,15 @@ export const DOCUMENTS_BY_COUNTRY: Record<Country, readonly DocumentDefinition[]
   ],
 }
 
-const emptyDocument = (): DocumentState => ({ status: 'empty', fileName: '', sizeLabel: '', progress: 0, message: '' })
+/** Help text under each document, by the API's document kind. */
+export const DOCUMENT_HINTS: Record<string, string> = {
+  business_registration_certificate: 'Certificate of registration or incorporation',
+  kra_pin_certificate: 'If you have one',
+  owner_id_or_passport: 'Front side, all 4 corners showing',
+  food_handler_or_health_certificate: 'For shops serving cooked food',
+}
+
+export const emptyDocument = (): DocumentState => ({ status: 'empty', fileName: '', sizeLabel: '', progress: 0, message: '' })
 const emptyBank = (): BankAccount => ({ bank: '', accountNumber: '', accountName: '' })
 
 function initialState(): RegistrationState {
@@ -160,23 +160,15 @@ function initialState(): RegistrationState {
       email: '',
       password: '',
       acceptedTerms: false,
-      phoneVerified: false,
       emailVerified: false,
     },
-    business: { brandName: '', country: 'Kenya', registeredName: '', sells: [] },
-    documents: {
-      registration: emptyDocument(),
-      tax: emptyDocument(),
-      id: emptyDocument(),
-      food: emptyDocument(),
-    },
+    business: { brandName: '', country: 'Kenya', categoryIds: [] },
+    documents: {},
     shop: {
       name: '',
       nameEdited: false,
-      area: '',
+      areaName: '',
       landmark: '',
-      location: null,
-      locationMoved: false,
       phone: '',
       logo: null,
       cover: null,
@@ -187,7 +179,7 @@ function initialState(): RegistrationState {
       mpesaPhone: '',
       kenyanBank: emptyBank(),
       nigerianBank: emptyBank(),
-      frequency: 'instant',
+      frequency: 'daily',
     },
     confirmed: false,
   }
@@ -202,6 +194,8 @@ export const formatKenyanMobile = (value: string) => {
   const d = digitsOnly(value).replace(/^0/, '')
   return `+254 ${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`.trim()
 }
+/** "+254712345678", as the API wants phone numbers. */
+export const kenyanMobileE164 = (value: string) => `+254${digitsOnly(value).replace(/^(254|0)/, '')}`
 export const maskKenyanMobile = (value: string) => {
   const d = digitsOnly(value).replace(/^0/, '')
   return `+254 ${d.slice(0, 3)} ••• ${d.slice(6)}`
@@ -226,17 +220,15 @@ export function validateBankAccount(account: BankAccount, country: Country): Rec
 
 type Errors = Record<string, string>
 
+const STORAGE_KEY = 'koko-registration'
+
 /**
  * Registration wizard state shared by all /register pages.
- * Lives in Nuxt state, so it survives navigation between steps (not a page reload).
+ * Kept in this browser tab (sessionStorage, never the password) so a refresh keeps the answers;
+ * see plugins/registration-storage.client.ts. Cleared after "Submit for review".
  */
 export function useRegistration() {
   const state = useState<RegistrationState>('registration', initialState)
-
-  const documentList = computed(() => DOCUMENTS_BY_COUNTRY[state.value.business.country])
-  const uploadedDocumentCount = computed(() =>
-    documentList.value.filter(d => state.value.documents[d.key].status === 'uploaded').length,
-  )
 
   function validateAccount(): Errors {
     const a = state.value.account
@@ -259,15 +251,15 @@ export function useRegistration() {
     const errors: Errors = {}
     if (!b.brandName.trim()) errors.brandName = 'Enter your brand name.'
     if (!b.country) errors.country = 'Choose the country your business is registered in.'
-    if (!b.sells.length) errors.sells = 'Pick at least one thing you sell.'
+    if (!b.categoryIds.length) errors.categories = 'Pick at least one thing you sell.'
     return errors
   }
 
-  function validateDocuments(): Errors {
+  function validateDocuments(codes: string[]): Errors {
     const errors: Errors = {}
-    for (const doc of documentList.value) {
-      if (state.value.documents[doc.key].status === 'uploading') {
-        errors[doc.key] = 'Still uploading. Please wait a moment.'
+    for (const code of codes) {
+      if (state.value.documents[code]?.status === 'uploading') {
+        errors[code] = 'Still uploading. Please wait a moment.'
       }
     }
     return errors
@@ -277,7 +269,7 @@ export function useRegistration() {
     const s = state.value.shop
     const errors: Errors = {}
     if (!s.name.trim()) errors.name = 'Enter a name for this shop.'
-    if (!s.area) errors.area = 'Choose the area.'
+    if (!s.areaName) errors.areaName = 'Choose the area.'
     if (!s.landmark.trim()) errors.landmark = 'Add a landmark so riders can find you.'
     if (!s.phone.trim()) errors.phone = 'Enter the shop\'s phone number.'
     else if (!isKenyanMobile(s.phone)) errors.phone = 'Enter a Kenyan mobile number, like 722 104 330.'
@@ -302,19 +294,57 @@ export function useRegistration() {
     return errors
   }
 
+  /** What survives a refresh: everything but the password and live upload progress. */
+  function toStored() {
+    const { account, shop, ...rest } = state.value
+    const image = (i: ImageUpload | null) => (i ? { fileName: i.fileName, previewUrl: '' } : null)
+    return {
+      ...rest,
+      documents: {},
+      account: { ...account, password: '' },
+      shop: { ...shop, logo: image(shop.logo), cover: image(shop.cover) },
+    }
+  }
+
+  function save() {
+    if (import.meta.client) sessionStorage.setItem(STORAGE_KEY, JSON.stringify(toStored()))
+  }
+
+  function restore() {
+    if (!import.meta.client) return
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null') as Partial<RegistrationState> | null
+      if (!saved) return
+      const base = initialState()
+      state.value = {
+        ...base,
+        ...saved,
+        account: { ...base.account, ...saved.account, password: state.value.account.password },
+        business: { ...base.business, ...saved.business },
+        documents: state.value.documents,
+        shop: { ...base.shop, ...saved.shop },
+        payout: { ...base.payout, ...saved.payout },
+      }
+    }
+    catch {
+      sessionStorage.removeItem(STORAGE_KEY)
+    }
+  }
+
   function reset() {
     state.value = initialState()
+    if (import.meta.client) sessionStorage.removeItem(STORAGE_KEY)
   }
 
   return {
     state,
-    documentList,
-    uploadedDocumentCount,
     validateAccount,
     validateBusiness,
     validateDocuments,
     validateShop,
     validatePayout,
+    save,
+    restore,
     reset,
   }
 }

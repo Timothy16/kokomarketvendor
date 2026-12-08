@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import type { Currency, KesMethod, PayoutFrequency } from '~/composables/useRegistration'
+
 definePageMeta({ layout: 'auth' })
 useSeoMeta({ title: 'How should we pay your shop? · Koko Market for Business' })
 
 const { state, validatePayout } = useRegistration()
+const { options, optionsError } = useOnboarding()
 const payout = computed(() => state.value.payout)
 const ownerName = computed(() => state.value.account.ownerName.trim())
 const shopName = computed(() => state.value.shop.name.trim() || 'your shop')
@@ -10,9 +13,25 @@ const shopName = computed(() => state.value.shop.name.trim() || 'your shop')
 // M-Pesa starts with the phone number from step 1.
 if (!payout.value.mpesaPhone) payout.value.mpesaPhone = state.value.account.phone
 
+// Only what the API offers. Kenya only for now, so NGN stays hidden.
+const SHOWN_CURRENCIES: Currency[] = ['KES']
+const payoutOptions = computed(() => options.data.value?.payoutOptions ?? [])
+const currencies = computed(() => SHOWN_CURRENCIES.filter(c => payoutOptions.value.some(o => o.currency === c)))
+const kesMethods = computed(() => payoutOptions.value
+  .filter(o => o.currency === 'KES' && (o.method === 'mpesa' || o.method === 'bank'))
+  .map(o => o.method as KesMethod))
+
+/** "How often?" choices from the API, with our titles and descriptions. */
+const frequencies = computed(() => (options.data.value?.payoutFrequencies ?? []).map(value =>
+  PAYOUT_FREQUENCIES.find(f => f.value === value)
+  ?? { value: value as PayoutFrequency, title: value.charAt(0).toUpperCase() + value.slice(1), description: '', tag: undefined },
+))
+watch(frequencies, (list) => {
+  if (list.length && !list.some(f => f.value === payout.value.frequency)) payout.value.frequency = list[0]!.value
+}, { immediate: true })
+
 const errors = ref<Record<string, string>>({})
 const submitted = ref(false)
-const pending = ref(false)
 
 watch(payout, () => {
   if (submitted.value) errors.value = validatePayout()
@@ -25,15 +44,8 @@ async function onSubmit() {
     document.getElementById('payout-account-payTo')?.focus()
     return
   }
-  pending.value = true
-  try {
-    // TODO: connect API: save the shop's payout account and schedule.
-    await new Promise(resolve => setTimeout(resolve, 600))
-    await navigateTo('/register/review')
-  }
-  finally {
-    pending.value = false
-  }
+  // Saved with everything else on "Submit for review".
+  await navigateTo('/register/review')
 }
 </script>
 
@@ -44,15 +56,29 @@ async function onSubmit() {
     subtitle="Each shop can be paid to a different account."
     back-to="/register/shop"
     continue-label="Save and continue"
-    :loading="pending"
     @submit="onSubmit"
   >
-    <div class="flex flex-col gap-5 sm:gap-6">
+    <RegisterLoadProblem
+      v-if="optionsError"
+      :message="optionsError"
+      @retry="options.refresh()"
+    />
+    <RegisterSkeleton
+      v-else-if="!options.data.value"
+      :rows="3"
+      row-class="h-[72px]"
+    />
+    <div
+      v-else
+      class="flex flex-col gap-5 sm:gap-6"
+    >
       <RegisterPayoutAccount
         id="payout-account"
         v-model="state.payout"
         :owner-name="ownerName"
         :error="errors.payTo"
+        :currencies="currencies"
+        :kes-methods="kesMethods"
       />
 
       <fieldset>
@@ -61,7 +87,7 @@ async function onSubmit() {
         </legend>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <RegisterRadioCard
-            v-for="option in PAYOUT_FREQUENCIES"
+            v-for="option in frequencies"
             :key="option.value"
             v-model="payout.frequency"
             name="payout-frequency"
@@ -77,7 +103,10 @@ async function onSubmit() {
                   size="sm"
                 >{{ option.tag }}</BaseTag>
               </span>
-              <span class="mt-0.5 block text-caption leading-[1.35] text-soft">{{ option.description }}</span>
+              <span
+                v-if="option.description"
+                class="mt-0.5 block text-caption leading-[1.35] text-soft"
+              >{{ option.description }}</span>
             </span>
           </RegisterRadioCard>
         </div>

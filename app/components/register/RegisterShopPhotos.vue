@@ -2,11 +2,30 @@
 import type { ImageUpload } from '~/composables/useRegistration'
 
 /** "Logo and cover photo" field: one button that opens a panel with the two upload slots. Both optional. */
-withDefaults(defineProps<{ id: string, label?: string }>(), { label: 'Logo and cover photo' })
+const props = withDefaults(defineProps<{
+  id: string
+  label?: string
+  types?: string[]
+  maxBytes?: number
+  /** Uploads each image as soon as it's picked; return a message when it fails. */
+  upload?: (kind: 'logo' | 'cover', file: File) => Promise<string | undefined>
+}>(), {
+  label: 'Logo and cover photo',
+  types: () => ['image/jpeg', 'image/png', 'image/webp'],
+  maxBytes: 5 * 1024 * 1024,
+  upload: undefined,
+})
 
 const logo = defineModel<ImageUpload | null>('logo', { default: null })
 const cover = defineModel<ImageUpload | null>('cover', { default: null })
 const open = ref(false)
+
+const formats = computed(() => {
+  const names = props.types.map(t => t.split('/')[1]!.replace('jpeg', 'JPG').toUpperCase())
+  return `${names.slice(0, -1).join(', ')}${names.length > 1 ? ' or ' : ''}${names.at(-1)}, up to ${Math.round(props.maxBytes / 1024 / 1024)} MB`
+})
+const uploadLogo = computed(() => (props.upload ? (file: File) => props.upload!('logo', file) : undefined))
+const uploadCover = computed(() => (props.upload ? (file: File) => props.upload!('cover', file) : undefined))
 
 const summary = computed(() => {
   if (logo.value && cover.value) return 'Logo and cover added'
@@ -34,15 +53,19 @@ const summary = computed(() => {
       @click="open = true"
     >
       <template v-if="summary">
+        <IconCheckCircleSolid
+          v-if="!logo?.previewUrl && !cover?.previewUrl"
+          class="shrink-0 text-g-500"
+        />
         <span class="flex shrink-0 items-center gap-1.5">
           <img
-            v-if="logo"
+            v-if="logo?.previewUrl"
             :src="logo.previewUrl"
             alt=""
             class="size-8 rounded-full object-cover"
           >
           <img
-            v-if="cover"
+            v-if="cover?.previewUrl"
             :src="cover.previewUrl"
             alt=""
             class="h-8 w-12 rounded-badge object-cover"
@@ -66,7 +89,7 @@ const summary = computed(() => {
     <BaseModal
       v-model:open="open"
       title="Logo and cover photo"
-      description="Optional for now. Customers see these on your shop page. JPG, PNG or WebP, up to 5 MB."
+      :description="`Optional for now. Customers see these on your shop page. ${formats}.`"
     >
       <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-3">
         <RegisterImageUpload
@@ -74,6 +97,9 @@ const summary = computed(() => {
           v-model="logo"
           label="Logo"
           hint="Square"
+          :types="types"
+          :max-bytes="maxBytes"
+          :upload="uploadLogo"
           class="h-36"
         />
         <RegisterImageUpload
@@ -81,6 +107,9 @@ const summary = computed(() => {
           v-model="cover"
           label="Cover photo"
           hint="1200 × 600"
+          :types="types"
+          :max-bytes="maxBytes"
+          :upload="uploadCover"
           class="h-36"
         />
       </div>

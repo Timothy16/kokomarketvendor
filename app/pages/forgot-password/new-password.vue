@@ -2,10 +2,16 @@
 definePageMeta({ layout: 'auth' })
 useSeoMeta({ title: 'Set a new password · Koko Market for Business' })
 
-const { setNewPassword } = usePasswordReset()
+const { state, setNewPassword } = usePasswordReset()
+
+// The code comes first.
+if (!state.value.email || !state.value.code) await navigateTo('/forgot-password', { replace: true })
 const password = ref('')
 const confirm = ref('')
 const errors = ref<{ password?: string, confirm?: string }>({})
+/** Wrong or expired code: shown with a way back to the code step. */
+const codeProblem = ref('')
+const formError = ref('')
 const pending = ref(false)
 const strength = usePasswordStrength(password)
 
@@ -24,8 +30,15 @@ async function onSubmit() {
     return
   }
   pending.value = true
+  codeProblem.value = ''
+  formError.value = ''
   try {
-    await setNewPassword(password.value)
+    const result = await setNewPassword(password.value)
+    if (!result.ok) {
+      if (result.codeProblem) codeProblem.value = result.message
+      else formError.value = result.message
+      return
+    }
     await navigateTo({ path: '/login', query: { reset: '1' } })
   }
   finally {
@@ -76,6 +89,29 @@ async function onSubmit() {
             :error="errors.confirm"
           />
         </div>
+        <p
+          v-if="codeProblem"
+          class="mt-5 rounded-input bg-danger-bg px-4 py-3 text-caption text-danger"
+          role="alert"
+        >
+          {{ codeProblem }}
+          <NuxtLink
+            to="/forgot-password/verify"
+            class="rounded-sm font-bold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+          >Enter the code again</NuxtLink>
+          or
+          <NuxtLink
+            to="/forgot-password"
+            class="rounded-sm font-bold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+          >get a new one</NuxtLink>.
+        </p>
+        <p
+          v-if="formError"
+          class="mt-5 rounded-input bg-danger-bg px-4 py-3 text-caption text-danger"
+          role="alert"
+        >
+          {{ formError }}
+        </p>
         <BaseButton
           type="submit"
           :loading="pending"

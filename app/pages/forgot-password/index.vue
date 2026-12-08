@@ -2,22 +2,28 @@
 definePageMeta({ layout: 'auth' })
 useSeoMeta({ title: 'Reset your password · Koko Market for Business' })
 
-const { requestCode } = usePasswordReset()
-const identifier = ref('')
+const { state, requestCode } = usePasswordReset()
+const email = ref(state.value.email)
 const error = ref('')
 const pending = ref(false)
 const field = ref<{ focus: () => void } | null>(null)
 
 async function onSubmit() {
-  if (!identifier.value.trim()) {
-    error.value = 'Enter your email or phone number.'
+  const value = email.value.trim()
+  if (!value) error.value = 'Enter your email address.'
+  else if (!isEmail(value)) error.value = 'Enter a valid email address.'
+  else error.value = ''
+  if (error.value) {
     field.value?.focus()
     return
   }
-  error.value = ''
   pending.value = true
   try {
-    await requestCode(identifier.value.trim())
+    const problem = await requestCode(value.toLowerCase())
+    if (problem) {
+      error.value = problem
+      return
+    }
     await navigateTo('/forgot-password/verify')
   }
   finally {
@@ -51,20 +57,22 @@ async function onSubmit() {
           Reset your password
         </h1>
         <p class="mt-2 text-body text-soft md:text-[15.5px] md:leading-normal">
-          Enter the email or phone number you registered with. We'll send you a 6-digit code.
+          Enter the email you registered with. We'll email you a 6-digit code.
         </p>
-        <BaseInput
-          id="reset-identifier"
-          ref="field"
-          v-model="identifier"
-          class="mt-7"
-          label="Email or phone number"
-          autocomplete="username"
-          inputmode="email"
-          autocapitalize="off"
-          spellcheck="false"
-          :error="error"
-        />
+        <div class="mt-7">
+          <BaseInput
+            id="reset-email"
+            ref="field"
+            v-model="email"
+            label="Email address"
+            type="email"
+            autocomplete="email"
+            inputmode="email"
+            autocapitalize="off"
+            spellcheck="false"
+            :error="error"
+          />
+        </div>
         <BaseButton
           type="submit"
           :loading="pending"

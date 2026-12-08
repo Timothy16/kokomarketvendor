@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// No dashboard yet: send visitors to the login page.
+// The auth middleware sends visitors on: signed in → Overview, signed out → Login.
 await navigateTo('/login', { replace: true })
 </script>
 

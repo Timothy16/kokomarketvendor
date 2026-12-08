@@ -14,6 +14,7 @@ const { values, errors, pending, formError, onBlur, submit } = useLoginForm()
 
 const route = useRoute()
 const passwordWasReset = computed(() => route.query.reset === '1')
+const sessionEnded = computed(() => route.query.reason === 'expired')
 
 const identifierField = ref<{ focus: () => void } | null>(null)
 const passwordField = ref<{ focus: () => void } | null>(null)
@@ -52,6 +53,15 @@ async function onSubmit() {
         >
           <IconCheckCircleSolid class="shrink-0 text-g-500" />
           Your password has been changed. Log in with your new password.
+        </p>
+
+        <p
+          v-if="sessionEnded && !passwordWasReset"
+          class="mt-5 flex items-center gap-2 rounded-input bg-warning-bg px-4 py-3 text-caption font-semibold text-warning"
+          role="status"
+        >
+          <IconClock class="shrink-0" />
+          Your session ended. Please log in again.
         </p>
 
         <form

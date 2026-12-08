@@ -3,14 +3,35 @@ definePageMeta({ layout: 'auth' })
 useSeoMeta({ title: 'Tell us about your business · Koko Market for Business' })
 
 const { state, validateBusiness } = useRegistration()
+const { options, optionsError } = useOnboarding()
 const business = computed(() => state.value.business)
+
+const categories = computed(() => visibleCategories(options.data.value))
+// Kenya only for now.
+const countries = computed(() => {
+  const names = (options.data.value?.countries ?? [])
+    .filter(c => c.code === ONBOARDING_COUNTRY)
+    .map(c => c.name as Country)
+  return names.length ? names : (['Kenya'] as Country[])
+})
+
+// Drop picks the API no longer offers (a category hidden since the vendor picked it).
+watch(categories, (list) => {
+  if (!list.length) return
+  const live = new Set(list.filter(c => c.status === 'LIVE').map(c => c.id))
+  const kept = business.value.categoryIds.filter(id => live.has(id))
+  if (kept.length !== business.value.categoryIds.length) business.value.categoryIds = kept
+})
+
+/** A fitting icon from the category name. */
+function iconFor(name: string) {
+  if (/liquor|wine|beer|spirit|drink/i.test(name)) return 'bottle'
+  if (/grocer|mart|shop|store|market|foodstuff/i.test(name)) return 'basket'
+  return 'utensils'
+}
 
 const errors = ref<Record<string, string>>({})
 const submitted = ref(false)
-
-const pickedBoth = computed(() =>
-  business.value.sells.includes('restaurant') && business.value.sells.includes('groceries'),
-)
 
 watch(business, () => {
   if (submitted.value) errors.value = validateBusiness()
@@ -49,7 +70,7 @@ async function onSubmit() {
           id="business-country"
           v-model="business.country"
           label="Country registered in"
-          :options="COUNTRIES"
+          :options="countries"
           :error="errors.country"
         >
           <template #leading>
@@ -58,69 +79,60 @@ async function onSubmit() {
         </BaseSelect>
       </div>
 
-      <BaseInput
-        id="business-registeredName"
-        v-model="business.registeredName"
-        label="Registered business name"
-        optional
-        autocomplete="off"
-      />
-
       <fieldset class="mt-1">
         <legend class="mb-2.5 text-label leading-[normal] text-ink">
           What do you sell? <span class="font-normal text-soft">Pick all that apply</span>
         </legend>
-        <div
-          id="business-sells"
-          class="grid grid-cols-1 gap-3 sm:grid-cols-3"
-          tabindex="-1"
-          :aria-describedby="errors.sells ? 'business-sells-error' : undefined"
-        >
-          <RegisterChoiceCard
-            v-model="business.sells"
-            value="restaurant"
-            title="Restaurant"
-            description="Cooked meals"
+
+        <RegisterLoadProblem
+          v-if="optionsError"
+          :message="optionsError"
+          @retry="options.refresh()"
+        />
+        <RegisterSkeleton
+          v-else-if="!options.data.value"
+          :rows="3"
+          row-class="h-[68px] sm:h-[112px]"
+          class="sm:grid sm:grid-cols-3"
+        />
+        <template v-else>
+          <div
+            id="business-categories"
+            class="grid grid-cols-1 gap-3 sm:grid-cols-3"
+            tabindex="-1"
+            :aria-describedby="errors.categories ? 'business-categories-error' : undefined"
           >
-            <template #icon>
-              <IconUtensils />
-            </template>
-          </RegisterChoiceCard>
-          <RegisterChoiceCard
-            v-model="business.sells"
-            value="groceries"
-            title="Groceries"
-            description="Foodstuff, drinks"
+            <RegisterChoiceCard
+              v-for="category in categories"
+              :key="category.id"
+              v-model="business.categoryIds"
+              :value="category.id"
+              :title="category.name"
+              :disabled="category.status !== 'LIVE'"
+              :coming-soon="category.status === 'COMING_SOON'"
+            >
+              <template #icon>
+                <IconBottle v-if="iconFor(category.name) === 'bottle'" />
+                <IconBasket v-else-if="iconFor(category.name) === 'basket'" />
+                <IconUtensils v-else />
+              </template>
+            </RegisterChoiceCard>
+          </div>
+          <p
+            v-if="!categories.length"
+            class="text-caption text-soft"
           >
-            <template #icon>
-              <IconBasket />
-            </template>
-          </RegisterChoiceCard>
-          <RegisterChoiceCard
-            v-model="business.sells"
-            value="liquor"
-            title="Liquor"
-            description="Licence needed"
-            disabled
-            coming-soon
-          >
-            <template #icon>
-              <IconBottle />
-            </template>
-          </RegisterChoiceCard>
-        </div>
+            No categories are open yet. Please check back soon.
+          </p>
+        </template>
         <p
-          v-if="errors.sells"
-          id="business-sells-error"
+          v-if="errors.categories"
+          id="business-categories-error"
           class="mt-1.5 text-caption text-danger"
         >
-          {{ errors.sells }}
+          {{ errors.categories }}
         </p>
       </fieldset>
-
-      <BaseNote v-if="pickedBoth">
-        You picked both. When you add an item to your menu, we'll ask if it's a meal or a grocery item.
-      </BaseNote>
     </div>
   </RegisterShell>
 </template>
