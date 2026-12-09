@@ -79,12 +79,21 @@ function payoutBody(): SubmitPayout {
   }
 }
 
-async function onSubmit() {
+// "Submit for review" asks first; the modal's "Yes, submit" sends it.
+const confirmOpen = ref(false)
+const confirmEmail = computed(() => state.value.account.email.trim() || session.me.value?.email || '')
+const confirmSummary = computed(() => [state.value.shop.areaName, categoryNames.value].filter(Boolean).join(' · '))
+
+function onSubmit() {
   if (!state.value.confirmed) {
     error.value = 'Please confirm the details are correct.'
     document.getElementById('review-confirm')?.focus()
     return
   }
+  confirmOpen.value = true
+}
+
+async function onConfirm() {
   const { business, shop } = state.value
   const country = options.data.value?.countries.find(c => c.name === business.country)?.code ?? ONBOARDING_COUNTRY
   const body: OnboardingSubmission = {
@@ -104,11 +113,13 @@ async function onSubmit() {
   try {
     const result = await submit(body)
     if (!result.ok) {
+      confirmOpen.value = false
       submitError.value = result.message
       await nextTick()
       document.getElementById('submitError')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
       return
     }
+    confirmOpen.value = false
     reset()
     await session.load(true)
     await navigateTo('/dashboard', { replace: true })
@@ -126,7 +137,6 @@ async function onSubmit() {
     subtitle="We'll review your business in 1–2 working days."
     back-to="/register/payout"
     continue-label="Submit for review"
-    :loading="pending"
     @submit="onSubmit"
   >
     <div class="flex flex-col gap-3 sm:gap-4">
@@ -218,5 +228,14 @@ async function onSubmit() {
         >seller terms</NuxtLink>.
       </BaseCheckbox>
     </div>
+
+    <RegisterSubmitModal
+      v-model:open="confirmOpen"
+      :shop-name="state.shop.name.trim()"
+      :summary="confirmSummary"
+      :email="confirmEmail"
+      :pending="pending"
+      @confirm="onConfirm"
+    />
   </RegisterShell>
 </template>

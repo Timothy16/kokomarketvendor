@@ -1,4 +1,4 @@
-import { MIN_PASSWORD_LEVEL, scorePassword } from './usePasswordStrength'
+import { MIN_PASSWORD_LEVEL, PASSWORD_HINT, scorePassword } from './usePasswordStrength'
 
 export type Country = 'Kenya' | 'Nigeria'
 export type DocumentKey = 'registration' | 'tax' | 'id' | 'food'
@@ -240,7 +240,7 @@ export function useRegistration() {
     else if (!isEmail(a.email)) errors.email = 'Enter a valid email address.'
     if (!a.password) errors.password = 'Create a password.'
     else if (scorePassword(a.password).level < MIN_PASSWORD_LEVEL) {
-      errors.password = 'Use at least 8 characters with a mix of letters and numbers.'
+      errors.password = PASSWORD_HINT
     }
     if (!a.acceptedTerms) errors.acceptedTerms = 'Please agree to the seller terms and privacy policy.'
     return errors

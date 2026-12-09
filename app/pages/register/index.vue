@@ -100,6 +100,7 @@ async function onSubmit() {
           v-model="account.password"
           label="Password"
           autocomplete="new-password"
+          :hint="PASSWORD_HINT"
           :error="errors.password"
         />
         <BasePasswordStrength

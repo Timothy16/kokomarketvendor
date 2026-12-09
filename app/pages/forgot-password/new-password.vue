@@ -18,7 +18,7 @@ const strength = usePasswordStrength(password)
 function validate() {
   const next: typeof errors.value = {}
   if (!password.value) next.password = 'Create a new password.'
-  else if (strength.value.level < MIN_PASSWORD_LEVEL) next.password = 'Use at least 8 characters with a mix of letters and numbers.'
+  else if (strength.value.level < MIN_PASSWORD_LEVEL) next.password = PASSWORD_HINT
   if (confirm.value !== password.value) next.confirm = 'The passwords don\'t match.'
   errors.value = next
   return !Object.keys(next).length
@@ -73,6 +73,7 @@ async function onSubmit() {
               v-model="password"
               label="New password"
               autocomplete="new-password"
+              :hint="PASSWORD_HINT"
               :error="errors.password"
             />
             <BasePasswordStrength
