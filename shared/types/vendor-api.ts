@@ -26,6 +26,16 @@ export interface VendorShopSummary {
     orders: boolean
     payouts: boolean
   }
+  /** Signed storage URLs that expire after a few minutes; null when not uploaded. */
+  shopLogoUrl?: string | null
+  shopCoverUrl?: string | null
+}
+
+/** A business document on the account. `type` is the upload code, e.g. "vendor:kra_pin_certificate". */
+export interface VendorBusinessDocument {
+  type: string
+  /** Signed storage URL that expires after a few minutes. */
+  url: string
 }
 
 /** GET /vendor/me, and the reply to login, verify and reset-password. */
@@ -38,6 +48,9 @@ export interface VendorProfile {
   /** e.g. "not_submitted", "submitted". */
   onboardingStatus: string
   shops: VendorShopSummary[]
+  /** Present once onboarding is submitted. */
+  brandName?: string | null
+  businessDocuments?: VendorBusinessDocument[]
 }
 
 export interface RegisterBody {

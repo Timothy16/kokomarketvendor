@@ -1,4 +1,5 @@
 import type { Currency, DocumentKey, DocumentState, PayoutFrequency } from './useRegistration'
+import { emptyDocument } from './useRegistration'
 import type { ShopApplication, VendorProfile } from '#shared/types/vendor-api'
 
 export interface TrackerStep {
@@ -83,6 +84,16 @@ export interface VendorAccount {
 }
 
 const checked = (): DocumentState => ({ status: 'uploaded', fileName: '', sizeLabel: '', progress: 100, message: '' })
+/** A document the API has on file (it returns no file name). */
+const onFile = checked
+
+/** Upload kinds from the API ("vendor:kra_pin_certificate" → "kra_pin_certificate") to the account's document slots. */
+const DOCUMENT_KEY_BY_KIND: Record<string, DocumentKey> = {
+  business_registration_certificate: 'registration',
+  kra_pin_certificate: 'tax',
+  owner_id_or_passport: 'id',
+  food_handler_or_health_certificate: 'food',
+}
 
 // Sample images; the team adds them to public/images/demo. Logos fall back to initials, covers to a green tile.
 export const DEMO_IMAGES = {
@@ -316,9 +327,15 @@ export function useVendorAccount() {
     const approved = Boolean(first?.isApproved)
     const next = approved ? approvedSample() : inReviewSample()
     next.ownerName = me.fullName
-    // TODO: connect API: /vendor/me has no brand name yet; the first shop's name stands in.
-    next.brandName = first?.name ?? me.fullName
+    next.brandName = me.brandName?.trim() || first?.name || me.fullName
     next.avatarUrl = ''
+    if (me.businessDocuments) {
+      const uploaded = new Set(me.businessDocuments.map(d => DOCUMENT_KEY_BY_KIND[d.type.split(':').pop() ?? '']).filter(Boolean))
+      next.documents = Object.fromEntries(
+        (Object.keys(next.documents) as DocumentKey[]).map(key => [key, uploaded.has(key) ? onFile() : emptyDocument()]),
+      ) as VendorAccount['documents']
+      next.documentsUploaded = uploaded.size
+    }
     if (!approved) {
       const status = (application?.status ?? first?.applicationStatus ?? '').toLowerCase()
       next.status = ['rejected', 'declined', 'not_approved'].includes(status) ? 'not-approved' : 'in-review'
@@ -328,7 +345,16 @@ export function useVendorAccount() {
     if (me.shops.length) {
       next.shops = me.shops.map((shop, i) => {
         const base = next.shops[i] ?? { ...(approved ? kilimani() : next.shops[0]!), id: `shop-${i + 1}` }
-        return { ...base, name: shop.name, apiId: shop.id }
+        const logoUrl = shop.shopLogoUrl ?? ''
+        const coverUrl = shop.shopCoverUrl ?? ''
+        return {
+          ...base,
+          name: shop.name,
+          apiId: shop.id,
+          logoUrl,
+          coverUrl,
+          setup: { ...base.setup, photosAdded: Boolean(logoUrl && coverUrl) },
+        }
       })
     }
     account.value = next
