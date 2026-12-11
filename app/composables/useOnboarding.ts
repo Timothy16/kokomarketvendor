@@ -40,6 +40,32 @@ export function useOnboarding() {
     return apiStatus(error) === 401 ? SIGNUP_ENDED : apiErrorMessage(error)
   })
 
+  async function submit(body: OnboardingSubmission) {
+    try {
+      const data = await api<OnboardingSubmitted>('/vendor/onboarding/submit', { method: 'POST', body })
+      return { ok: true as const, data }
+    }
+    catch (error) {
+      const status = apiStatus(error)
+      const message = status === 401
+        ? SIGNUP_ENDED
+        : status === 409
+          ? (apiProblem(error).detail || 'Something changed since you started. Reload the page, check your details and submit again.')
+          : apiErrorMessage(error)
+      return { ok: false as const, message }
+    }
+  }
+
+  return { options, optionsError, ...useOnboardingFiles(), submit }
+}
+
+/**
+ * Files the vendor has uploaded (documents, shop logo and cover): list and upload.
+ * Separate from useOnboarding so the session can load them without the options call.
+ */
+export function useOnboardingFiles() {
+  const api = useApi()
+
   const files = useState<OnboardingFile[]>('onboarding-files', () => [])
   const filesLoaded = useState('onboarding-files-loaded', () => false)
 
@@ -110,23 +136,13 @@ export function useOnboarding() {
     })
   }
 
-  async function submit(body: OnboardingSubmission) {
-    try {
-      const data = await api<OnboardingSubmitted>('/vendor/onboarding/submit', { method: 'POST', body })
-      return { ok: true as const, data }
-    }
-    catch (error) {
-      const status = apiStatus(error)
-      const message = status === 401
-        ? SIGNUP_ENDED
-        : status === 409
-          ? (apiProblem(error).detail || 'Something changed since you started. Reload the page, check your details and submit again.')
-          : apiErrorMessage(error)
-      return { ok: false as const, message }
-    }
+  /** Signed out: forget this vendor's files. */
+  function clearFiles() {
+    files.value = []
+    filesLoaded.value = false
   }
 
-  return { options, optionsError, files, loadFiles, fileFor, upload, submit }
+  return { files, loadFiles, fileFor, upload, clearFiles }
 }
 
 /** Requirement help text, from the document kind. */

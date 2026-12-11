@@ -11,8 +11,15 @@ export function useVendorSession() {
   const application = useState<ShopApplication | null>('vendor-application', () => null)
   const api = useApi()
   const { applyProfile, resetSample } = useVendorAccount()
+  const { files, loadFiles, clearFiles } = useOnboardingFiles()
 
   const isSignedIn = computed(() => Boolean(me.value))
+
+  /** After submit: the review of the first shop, and the uploaded documents with their review status. */
+  async function loadSubmitted(profile: VendorProfile) {
+    if (!profile.hasSubmittedOnboarding) return
+    await Promise.all([loadApplication(), loadFiles(true)])
+  }
 
   /** The review of the first shop, until it is approved. */
   async function loadApplication() {
@@ -40,8 +47,8 @@ export function useVendorSession() {
     }
     loaded.value = true
     if (me.value) {
-      await loadApplication()
-      applyProfile(me.value, application.value)
+      await loadSubmitted(me.value)
+      applyProfile(me.value, application.value, files.value)
     }
     return me.value
   }
@@ -50,13 +57,14 @@ export function useVendorSession() {
   async function setProfile(profile: VendorProfile) {
     me.value = profile
     loaded.value = true
-    if (profile.hasSubmittedOnboarding) await loadApplication()
-    applyProfile(profile, application.value)
+    await loadSubmitted(profile)
+    applyProfile(profile, application.value, files.value)
   }
 
   function clear() {
     me.value = null
     application.value = null
+    clearFiles()
     loaded.value = true
     resetSample()
   }

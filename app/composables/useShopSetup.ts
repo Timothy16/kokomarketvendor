@@ -12,6 +12,8 @@ export interface SetupTask {
   tag: string
   actionLabel: string
   actionTo: string
+  /** Opens a modal on the card instead of going to actionTo. */
+  action?: 'photos'
   /** Optional tasks show on the board but don't count towards "x of y done". */
   optional: boolean
   /** Shops page card: "Next: add menu items. Westlands has its own menu." */
@@ -40,7 +42,7 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
 
   const tasks = computed<SetupTask[]>(() => {
     const s = shop.value.setup
-    const area = shop.value.area || 'This shop'
+    const area = shop.value.area
     const list: Omit<SetupTask, 'tag'>[] = [
       {
         key: 'menu',
@@ -51,7 +53,7 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         actionLabel: 'Add items',
         actionTo: '/menu',
         optional: false,
-        nextText: `Next: add menu items. ${area} has its own menu.`,
+        nextText: area ? `Next: add menu items. ${area} has its own menu.` : 'Next: add menu items.',
       },
       {
         key: 'hours',
@@ -98,6 +100,8 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         status: s.photosAdded ? 'done' : 'todo',
         actionLabel: 'Add photos',
         actionTo: '/shops',
+        // Before approval the missing image is uploaded right on the card (onboarding files API).
+        action: isApproved.value ? undefined : 'photos',
         optional: false,
         nextText: 'Next: add a logo and cover photo.',
       })

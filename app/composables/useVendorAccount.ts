@@ -1,6 +1,8 @@
 import type { Currency, DocumentKey, DocumentState, PayoutFrequency } from './useRegistration'
 import { emptyDocument } from './useRegistration'
-import type { ShopApplication, VendorProfile } from '#shared/types/vendor-api'
+import type { OnboardingFile, ShopApiStatus, ShopApplication, VendorProfile } from '#shared/types/vendor-api'
+
+const SHOP_API_STATUSES: ShopApiStatus[] = ['pending_review', 'setup_pending', 'live', 'rejected']
 
 export interface TrackerStep {
   title: string
@@ -33,6 +35,8 @@ export interface VendorShop {
   coverUrl: string
   /** setting-up until approved, set up and put live by the vendor. */
   status: 'setting-up' | 'live'
+  /** The shop's status in the API (real shops only): pending_review, setup_pending, live or rejected. */
+  apiStatus?: ShopApiStatus
   /** Open right now, from the shop's opening hours. */
   open: boolean
   /** Paused by the vendor: an ISO time, 'manual' (until turned back on) or null. */
@@ -93,6 +97,23 @@ const DOCUMENT_KEY_BY_KIND: Record<string, DocumentKey> = {
   kra_pin_certificate: 'tax',
   owner_id_or_passport: 'id',
   food_handler_or_health_certificate: 'food',
+}
+
+/** "vendor:kra_pin_certificate" → "tax"; undefined for shop images and unknown kinds. */
+export const documentKeyFor = (type: string): DocumentKey | undefined => DOCUMENT_KEY_BY_KIND[type.split(':').pop() ?? '']
+
+/** Shown when a replacement is requested without a reason. */
+export const REPLACEMENT_FALLBACK = 'We need a clearer copy of this document. Please upload it again.'
+
+/** The latest file per document type, leaving out the shop logo and cover. */
+export function documentFiles(files: OnboardingFile[]) {
+  const latest = new Map<string, OnboardingFile>()
+  for (const file of files) {
+    if (!documentKeyFor(file.type)) continue
+    const seen = latest.get(file.type)
+    if (!seen || file.uploadedAt > seen.uploadedAt) latest.set(file.type, file)
+  }
+  return [...latest.values()]
 }
 
 // Sample images; the team adds them to public/images/demo. Logos fall back to initials, covers to a green tile.
@@ -319,26 +340,43 @@ export function useVendorAccount() {
   }
 
   /**
-   * The signed-in vendor from GET /vendor/me: real owner name, shop names and review status.
+   * The signed-in vendor from GET /vendor/me: real owner name, shop names and review status,
+   * plus the uploaded documents (GET /vendor/onboarding/files). A document with a replacement
+   * requested puts the account in "needs-action".
    * Everything else (menu, orders, numbers, set-up) stays sample data until those APIs exist.
    */
-  function applyProfile(me: VendorProfile, application: ShopApplication | null) {
+  function applyProfile(me: VendorProfile, application: ShopApplication | null, files: OnboardingFile[] = []) {
     const first = me.shops[0]
     const approved = Boolean(first?.isApproved)
     const next = approved ? approvedSample() : inReviewSample()
     next.ownerName = me.fullName
     next.brandName = me.brandName?.trim() || first?.name || me.fullName
     next.avatarUrl = ''
-    if (me.businessDocuments) {
-      const uploaded = new Set(me.businessDocuments.map(d => DOCUMENT_KEY_BY_KIND[d.type.split(':').pop() ?? '']).filter(Boolean))
-      next.documents = Object.fromEntries(
-        (Object.keys(next.documents) as DocumentKey[]).map(key => [key, uploaded.has(key) ? onFile() : emptyDocument()]),
-      ) as VendorAccount['documents']
-      next.documentsUploaded = uploaded.size
+    // Documents: the uploaded files and their review status, else what /vendor/me lists. No sample documents.
+    const documents = documentFiles(files)
+    const byKey = new Map<DocumentKey, OnboardingFile | null>()
+    for (const file of documents) byKey.set(documentKeyFor(file.type)!, file)
+    if (!documents.length) {
+      for (const d of me.businessDocuments ?? []) {
+        const key = documentKeyFor(d.type)
+        if (key) byKey.set(key, null)
+      }
     }
+    next.documents = Object.fromEntries((Object.keys(next.documents) as DocumentKey[]).map((key) => {
+      if (!byKey.has(key)) return [key, emptyDocument()]
+      const file = byKey.get(key)
+      if (file?.reviewStatus === 'replacement_requested') {
+        return [key, { status: 'rejected', fileName: file.fileName, sizeLabel: '', progress: 0, message: file.reviewReason || REPLACEMENT_FALLBACK }]
+      }
+      return [key, { ...onFile(), fileName: file?.fileName ?? '' }]
+    })) as VendorAccount['documents']
+    next.documentsUploaded = Object.values(next.documents).filter(d => d.status === 'uploaded').length
     if (!approved) {
       const status = (application?.status ?? first?.applicationStatus ?? '').toLowerCase()
-      next.status = ['rejected', 'declined', 'not_approved'].includes(status) ? 'not-approved' : 'in-review'
+      const needsDocuments = Object.values(next.documents).some(d => d.status === 'rejected')
+      next.status = ['rejected', 'declined', 'not_approved'].includes(status)
+        ? 'not-approved'
+        : needsDocuments ? 'needs-action' : 'in-review'
       next.reason = application?.decisionReason ?? ''
       next.submittedAt = application?.submittedAt ?? next.submittedAt
     }
@@ -347,10 +385,15 @@ export function useVendorAccount() {
         const base = next.shops[i] ?? { ...(approved ? kilimani() : next.shops[0]!), id: `shop-${i + 1}` }
         const logoUrl = shop.shopLogoUrl ?? ''
         const coverUrl = shop.shopCoverUrl ?? ''
+        const apiStatus = SHOP_API_STATUSES.find(s => s === shop.status)
         return {
           ...base,
           name: shop.name,
           apiId: shop.id,
+          apiStatus,
+          status: apiStatus === 'live' ? 'live' : 'setting-up',
+          area: shop.area?.trim() ?? '',
+          landmark: shop.landmark?.trim() ?? '',
           logoUrl,
           coverUrl,
           setup: { ...base.setup, photosAdded: Boolean(logoUrl && coverUrl) },

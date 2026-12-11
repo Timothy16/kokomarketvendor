@@ -11,8 +11,6 @@ const props = defineProps<{
   pickupOn: boolean
 }>()
 
-const cover = useImageFallback(() => props.coverUrl)
-const coverRef = cover.imageRef
 const line = computed(() => [
   props.cuisine,
   props.landmark.split(',')[0]?.trim(),
@@ -25,23 +23,12 @@ const time = computed(() => `${props.prepMinutes + 20}–${props.prepMinutes + 3
 <template>
   <SettingsCard title="Your shop page in the app">
     <div class="relative mt-4 h-[110px] overflow-hidden rounded-input bg-g-100">
-      <NuxtImg
-        v-if="coverUrl && !coverUrl.startsWith('blob:') && !cover.failed.value"
-        ref="coverRef"
+      <BaseCoverImage
         :src="coverUrl"
-        alt=""
-        width="370"
-        height="110"
-        densities="x1 x2"
-        fit="cover"
-        class="size-full object-cover"
-        @error="cover.onError"
+        :width="370"
+        :height="110"
+        :icon-size="26"
       />
-      <span
-        v-else
-        class="grid size-full place-items-center text-g-500"
-        aria-hidden="true"
-      ><IconStore :size="26" /></span>
     </div>
     <span class="relative -mt-7 ml-3 inline-block rounded-full bg-surface p-1">
       <BaseBrandMark

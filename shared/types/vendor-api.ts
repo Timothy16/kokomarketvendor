@@ -10,11 +10,13 @@ export interface ApiProblem {
   requestId?: string
 }
 
+export type ShopApiStatus = 'pending_review' | 'setup_pending' | 'live' | 'rejected'
+
 export interface VendorShopSummary {
   id: string
   name: string
-  /** e.g. "pending_review". */
-  status: string
+  /** pending_review (awaiting a decision), setup_pending (approved, being set up), live or rejected. */
+  status: ShopApiStatus | string
   market: string
   applicationId: string | null
   /** e.g. "pending", "approved", "rejected". */
@@ -26,7 +28,10 @@ export interface VendorShopSummary {
     orders: boolean
     payouts: boolean
   }
-  /** Signed storage URLs that expire after a few minutes; null when not uploaded. */
+  /** Area name, e.g. "Kilimani". */
+  area?: string | null
+  landmark?: string | null
+  /** Our API path to the image (/api/v1/vendor/onboarding/files/{id}/content); null when not uploaded. */
   shopLogoUrl?: string | null
   shopCoverUrl?: string | null
 }
@@ -116,7 +121,11 @@ export interface OnboardingFile {
   contentType: string
   size: number
   uploadedAt: string
-  expiresAt: string
+  expiresAt: string | null
+  /** Documents after submit: "pending", "accepted" or "replacement_requested". Null for shop images. */
+  reviewStatus?: 'pending' | 'accepted' | 'replacement_requested' | null
+  /** Why a replacement was requested. */
+  reviewReason?: string | null
 }
 
 export type SubmitPayout

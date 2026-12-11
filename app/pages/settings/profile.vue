@@ -7,8 +7,6 @@ const { settings, closesToday } = useShopSettings(shop)
 const { updateShop } = useVendorAccount()
 const { pending, save } = useSettingsSave()
 const { comingSoon } = useVendorToast()
-const cover = useImageFallback(() => shop.value.coverUrl)
-const coverRef = cover.imageRef
 
 // Edit a copy; the preview follows it live. Saved on "Save profile".
 const draft = ref(fromShop())
@@ -48,23 +46,12 @@ function onSave() {
       </p>
       <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div class="relative h-[140px] flex-1 overflow-hidden rounded-input bg-g-100 sm:h-[160px]">
-          <NuxtImg
-            v-if="shop.coverUrl && !shop.coverUrl.startsWith('blob:') && !cover.failed.value"
-            ref="coverRef"
+          <BaseCoverImage
             :src="shop.coverUrl"
             alt="Cover photo"
-            width="570"
-            height="160"
-            densities="x1 x2"
-            fit="cover"
-            class="size-full object-cover"
-            @error="cover.onError"
+            :width="570"
+            :height="160"
           />
-          <span
-            v-else
-            class="grid size-full place-items-center text-g-500"
-            aria-hidden="true"
-          ><IconStore :size="28" /></span>
           <button
             type="button"
             class="absolute bottom-3 right-3 rounded-sm bg-surface px-3 py-1.5 text-sm font-bold text-g-700 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"

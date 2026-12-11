@@ -4,8 +4,7 @@ const route = useRoute()
 const parent = computed(() => route.meta.vendorParent)
 const titleTag = computed(() => route.meta.vendorTitleTag?.() ?? null)
 
-// Orders, Earnings and Complaints open only after approval, also from a link or a refresh.
-// The page isn't rendered at all until then, so none of its data loads.
+// Locked before approval (app.vue shows the locked card instead of the page): no page title tag.
 const { isApproved } = useVendorAccount()
 const lockedFeature = computed(() => (isApproved.value ? null : route.meta.approvalFeature ?? null))
 </script>
@@ -43,11 +42,7 @@ const lockedFeature = computed(() => (isApproved.value ? null : route.meta.appro
               </BaseTag>
             </div>
           </div>
-          <VendorLockedFeature
-            v-if="lockedFeature"
-            :feature="lockedFeature"
-          />
-          <slot v-else />
+          <slot />
         </main>
       </div>
     </div>

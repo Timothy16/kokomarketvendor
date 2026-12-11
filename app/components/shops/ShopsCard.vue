@@ -1,56 +1,57 @@
 <script setup lang="ts">
 import type { VendorShop } from '~/composables/useVendorAccount'
+import type { ShopApiStatus } from '#shared/types/vendor-api'
 
 /** Shop on the Shops page: cover + logo, then today's summary (live) or set-up progress. */
 const props = defineProps<{ shop: VendorShop }>()
 const emit = defineEmits<{ open: [], edit: [] }>()
 
 const { doneCount, totalCount, firstOpen } = useShopSetup(() => props.shop)
-const cover = useImageFallback(() => props.shop.coverUrl)
 const live = computed(() => props.shop.status === 'live')
-const frequency = computed(() => PAYOUT_FREQUENCIES.find(f => f.value === props.shop.payout.frequency)?.title ?? '')
-const coverRef = cover.imageRef
+
+/** Tag from the API's shop status; sample shops (no apiStatus) go by their own status. */
+const TAGS: Record<ShopApiStatus, { label: string, tone: 'success' | 'warning' | 'danger' }> = {
+  pending_review: { label: 'In review', tone: 'warning' },
+  setup_pending: { label: 'Setting up', tone: 'warning' },
+  live: { label: 'Live', tone: 'success' },
+  rejected: { label: 'Not approved', tone: 'danger' },
+}
+const tag = computed(() => TAGS[props.shop.apiStatus ?? (live.value ? 'live' : 'setup_pending')])
+
+/** "Kilimani · Opposite Yaya Centre", or whichever of the two is known. */
+const address = computed(() => [props.shop.area, props.shop.landmark].filter(Boolean).join(' · '))
+
+// Menu, sales and payout have no API yet: a real shop shows "—" rather than sample figures.
+const figures = computed(() => {
+  if (props.shop.apiId) return { menu: '—', today: '—', payout: '—', timing: '—' }
+  const { setup, today, payout } = props.shop
+  return {
+    menu: `${setup.menuItemCount} items`,
+    today: formatKsh(today.sales),
+    payout: `${payout.method} · ${payout.currency}`,
+    timing: PAYOUT_FREQUENCIES.find(f => f.value === payout.frequency)?.title ?? '—',
+  }
+})
 </script>
 
 <template>
   <li class="flex flex-col overflow-hidden rounded-card border border-line bg-surface">
     <!-- Cover, logo and status -->
     <div class="relative h-[108px] shrink-0 bg-g-100">
-      <!-- Uploaded previews are blob: URLs, which @nuxt/image can't process: plain img for those. -->
-      <img
-        v-if="shop.coverUrl.startsWith('blob:')"
+      <BaseCoverImage
         :src="shop.coverUrl"
-        alt=""
-        class="size-full object-cover"
-      >
-      <NuxtImg
-        v-else-if="shop.coverUrl && !cover.failed.value"
-        ref="coverRef"
-        :src="shop.coverUrl"
-        alt=""
-        width="600"
-        height="108"
-        densities="x1 x2"
-        fit="cover"
-        class="size-full object-cover"
-        @error="cover.onError"
+        :width="600"
+        :height="108"
       />
-      <span
-        v-else
-        class="grid size-full place-items-center text-g-500"
-        aria-hidden="true"
-      >
-        <IconStore :size="28" />
-      </span>
       <BaseTag
-        :tone="live ? 'success' : 'warning'"
+        :tone="tag.tone"
         class="absolute right-4 top-4"
       >
         <IconCheck
-          v-if="live"
+          v-if="tag.tone === 'success'"
           :size="11"
         />
-        {{ live ? 'Live' : 'Setting up' }}
+        {{ tag.label }}
       </BaseTag>
       <span class="absolute -bottom-6 left-5 rounded-full bg-surface p-1 sm:left-6">
         <BaseBrandMark
@@ -66,12 +67,15 @@ const coverRef = cover.imageRef
       <h2 class="text-lg font-bold leading-[1.3] tracking-[-0.01em] text-ink sm:text-xl">
         {{ shop.name }}
       </h2>
-      <p class="mt-1 flex items-start gap-1.5 text-sm text-soft sm:text-[15px]">
+      <p
+        v-if="address"
+        class="mt-1 flex items-start gap-1.5 text-sm text-soft sm:text-[15px]"
+      >
         <IconMapPin
           :size="16"
           class="mt-0.5 shrink-0"
         />
-        {{ shop.landmark }}
+        {{ address }}
       </p>
 
       <div class="mt-4 border-t border-line pt-4">
@@ -84,7 +88,7 @@ const coverRef = cover.imageRef
               Menu
             </dt>
             <dd class="mt-0.5 font-bold text-ink">
-              {{ shop.setup.menuItemCount }} items
+              {{ figures.menu }}
             </dd>
           </div>
           <div>
@@ -92,7 +96,7 @@ const coverRef = cover.imageRef
               Today
             </dt>
             <dd class="mt-0.5 font-bold text-ink">
-              {{ formatKsh(shop.today.sales) }}
+              {{ figures.today }}
             </dd>
           </div>
           <div>
@@ -100,7 +104,7 @@ const coverRef = cover.imageRef
               Payout
             </dt>
             <dd class="mt-0.5 truncate font-bold text-ink">
-              {{ shop.payout.method }} · {{ shop.payout.currency }}
+              {{ figures.payout }}
             </dd>
           </div>
           <div>
@@ -108,7 +112,7 @@ const coverRef = cover.imageRef
               Timing
             </dt>
             <dd class="mt-0.5 font-bold text-ink">
-              {{ frequency }}
+              {{ figures.timing }}
             </dd>
           </div>
         </dl>

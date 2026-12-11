@@ -14,6 +14,8 @@ const goLiveNote = computed(() => {
   return { title: 'Ready to go live', text: 'This shop will appear in the Kokosend app straight away.' }
 })
 
+const photosOpen = ref(false)
+
 const pending = ref(false)
 async function onGoLive() {
   if (!canGoLive.value || pending.value) return
@@ -57,8 +59,13 @@ async function onGoLive() {
           :key="task.key"
           :task="task"
           :primary="task.key === firstOpenKey"
+          @action="photosOpen = true"
         />
       </ul>
+      <DashboardPhotosModal
+        v-model:open="photosOpen"
+        :shop="shop"
+      />
     </section>
 
     <section

@@ -2,6 +2,7 @@
 import type { SetupTask } from '~/composables/useShopSetup'
 
 const props = withDefaults(defineProps<{ task: SetupTask, primary?: boolean }>(), { primary: false })
+const emit = defineEmits<{ action: [action: NonNullable<SetupTask['action']>] }>()
 const done = computed(() => props.task.status === 'done')
 </script>
 
@@ -49,9 +50,11 @@ const done = computed(() => props.task.status === 'done')
       class="mt-auto pt-5"
     >
       <BaseButton
-        :to="task.actionTo"
+        :to="task.action ? undefined : task.actionTo"
         :variant="primary ? 'primary' : 'light'"
         size="sm"
+        :aria-haspopup="task.action ? 'dialog' : undefined"
+        @click="task.action && emit('action', task.action)"
       >
         {{ task.actionLabel }}
         <span class="sr-only">: {{ task.title }}</span>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Shown by the vendor layout instead of Orders, Earnings or Complaints until the shop is approved,
+ * Shown by app.vue (inside the vendor layout) instead of Orders, Earnings or Complaints until the shop is approved,
  * including when the page is opened from a link or refreshed. The page itself never loads.
  */
 const props = defineProps<{ feature: 'Orders' | 'Earnings' | 'Complaints' }>()
