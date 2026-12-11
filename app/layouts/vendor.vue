@@ -3,6 +3,11 @@ const title = useVendorTitle()
 const route = useRoute()
 const parent = computed(() => route.meta.vendorParent)
 const titleTag = computed(() => route.meta.vendorTitleTag?.() ?? null)
+
+// Orders, Earnings and Complaints open only after approval, also from a link or a refresh.
+// The page isn't rendered at all until then, so none of its data loads.
+const { isApproved } = useVendorAccount()
+const lockedFeature = computed(() => (isApproved.value ? null : route.meta.approvalFeature ?? null))
 </script>
 
 <!--
@@ -31,14 +36,18 @@ const titleTag = computed(() => route.meta.vendorTitleTag?.() ?? null)
                 {{ title }}
               </h1>
               <BaseTag
-                v-if="titleTag"
+                v-if="titleTag && !lockedFeature"
                 :tone="titleTag.tone"
               >
                 {{ titleTag.label }}
               </BaseTag>
             </div>
           </div>
-          <slot />
+          <VendorLockedFeature
+            v-if="lockedFeature"
+            :feature="lockedFeature"
+          />
+          <slot v-else />
         </main>
       </div>
     </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Order } from '~/composables/useOrders'
 
-definePageMeta({ layout: 'vendor', vendorTitle: 'Orders' })
+definePageMeta({ layout: 'vendor', vendorTitle: 'Orders', approvalFeature: 'Orders' })
 useSeoMeta({ title: 'Order history · Koko Market for Business' })
 
 const { inView, shopName } = useOrders()

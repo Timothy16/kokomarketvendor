@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PayoutRecord } from '~/composables/useEarnings'
 
-definePageMeta({ layout: 'vendor', vendorTitle: 'Earnings' })
+definePageMeta({ layout: 'vendor', vendorTitle: 'Earnings', approvalFeature: 'Earnings' })
 useSeoMeta({ title: 'Payouts · Earnings · Koko Market for Business' })
 
 const shop = useSettingsShop()

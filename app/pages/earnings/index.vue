@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'vendor', vendorTitle: 'Earnings' })
+definePageMeta({ layout: 'vendor', vendorTitle: 'Earnings', approvalFeature: 'Earnings' })
 useSeoMeta({ title: 'Earnings · Koko Market for Business' })
 
 const shop = useSettingsShop()

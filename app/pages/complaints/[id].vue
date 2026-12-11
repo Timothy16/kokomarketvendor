@@ -8,6 +8,7 @@ definePageMeta({
     return found ? COMPLAINT_STATUS[found.status] : null
   },
   topbarStatus: false,
+  approvalFeature: 'Complaints',
   middleware: [(to) => {
     if (!useComplaints().findCase(String(to.params.id))) {
       return abortNavigation(createError({ statusCode: 404, message: 'Case not found' }))

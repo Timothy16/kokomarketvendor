@@ -1,5 +1,5 @@
 <script setup lang="ts">
-definePageMeta({ layout: 'vendor', vendorTitle: 'Complaints' })
+definePageMeta({ layout: 'vendor', vendorTitle: 'Complaints', approvalFeature: 'Complaints' })
 useSeoMeta({ title: 'Complaints · Koko Market for Business' })
 
 const { cases, openCases, closedCases } = useComplaints()

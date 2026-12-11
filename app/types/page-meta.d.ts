@@ -13,6 +13,8 @@ declare module '#app' {
     topbarStatus?: boolean
     /** Grey note shown instead of the shop status, e.g. Menu → "Each shop has its own menu". */
     topbarNote?: string
+    /** Opens only once the shop is approved. Before that the vendor layout shows a locked card instead of the page. */
+    approvalFeature?: 'Orders' | 'Earnings' | 'Complaints'
   }
 }
 
