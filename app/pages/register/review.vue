@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { OnboardingSubmission, SubmitPayout } from '#shared/types/vendor-api'
+import type { OnboardingSubmission } from '#shared/types/vendor-api'
 
 definePageMeta({ layout: 'auth' })
 useSeoMeta({ title: 'Check and submit · Koko Market for Business' })
@@ -63,22 +63,6 @@ watch(() => state.value.confirmed, (value) => {
   if (value) error.value = ''
 })
 
-function payoutBody(): SubmitPayout {
-  const p = state.value.payout
-  if (p.currency === 'KES' && p.kesMethod === 'mpesa') {
-    return { currency: 'KES', method: 'mpesa', frequency: p.frequency, phone: kenyanMobileE164(p.mpesaPhone) }
-  }
-  const bank = p.currency === 'NGN' ? p.nigerianBank : p.kenyanBank
-  return {
-    currency: p.currency,
-    method: 'bank',
-    frequency: p.frequency,
-    bankName: bank.bank,
-    accountName: bank.accountName.trim(),
-    accountNumber: digitsOnly(bank.accountNumber),
-  }
-}
-
 // "Submit for review" asks first; the modal's "Yes, submit" sends it.
 const confirmOpen = ref(false)
 const confirmEmail = computed(() => state.value.account.email.trim() || session.me.value?.email || '')
@@ -106,7 +90,7 @@ async function onConfirm() {
       phone: kenyanMobileE164(shop.phone),
     },
     termsAccepted: true,
-    payout: payoutBody(),
+    payout: toPayoutBody(state.value.payout, state.value.payout.frequency),
   }
   pending.value = true
   submitError.value = ''

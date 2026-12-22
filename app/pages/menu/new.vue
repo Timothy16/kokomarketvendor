@@ -12,16 +12,12 @@ definePageMeta({
 
 const route = useRoute()
 const shop = useSettingsShop()
-const { category } = useMenu(shop)
 
 const kind = computed(() => kindOf(route.query.type))
 useSeoMeta({ title: () => `${kind.value === 'grocery' ? 'New grocery item' : 'New meal'} · Menu · Koko Market for Business` })
 
-/** Starts in the category the list was showing, if any. */
-const item = computed(() => {
-  const fromList = String(route.query.category ?? '')
-  return emptyItem(kind.value, category(fromList) ? fromList : '')
-})
+/** Starts in the category the list was showing, if any (the form checks it still exists). */
+const item = computed(() => emptyItem(kind.value, String(route.query.category ?? '')))
 </script>
 
 <template>

@@ -1,21 +1,35 @@
 <script setup lang="ts">
 import type { MenuItemKind } from '~/composables/useMenu'
 
-/** "What are you adding?": a meal or a grocery item (shops that sell both). Continue opens the empty item page. */
+/** "What are you adding?": the kinds the shop may sell (allowedItemKinds). Continue opens the empty item page. */
 const open = defineModel<boolean>('open', { default: false })
 const props = defineProps<{ categoryId?: string }>()
 
-const kind = ref<MenuItemKind>('meal')
-watch(open, (value) => {
-  if (value) kind.value = 'meal'
+const shop = useSettingsShop()
+const { context, loading, failed, refresh } = useShopContext(shop)
+
+const ALL = [
+  { value: 'meal', api: 'MEAL', title: 'A meal', text: 'Cooked food, soups, swallow, sides, drinks. Has a prep time and can ask for choices.' },
+  { value: 'grocery', api: 'GROCERY', title: 'A grocery item', text: 'Foodstuff with a brand and pack sizes, e.g. garri 1 kg and 2 kg.' },
+] as const
+const options = computed(() => ALL.filter(o => context.value?.allowedItemKinds.includes(o.api)))
+const description = computed(() => {
+  const kinds = options.value.map(o => o.value)
+  if (kinds.length === 2) return 'Your shop sells meals and groceries.'
+  if (kinds[0] === 'grocery') return 'Your shop sells groceries.'
+  return kinds.length ? 'Your shop sells meals.' : ''
 })
 
-const OPTIONS = [
-  { value: 'meal', title: 'A meal', text: 'Cooked food, soups, swallow, sides, drinks. Has a prep time and can ask for choices.' },
-  { value: 'grocery', title: 'A grocery item', text: 'Foodstuff with a brand and pack sizes, e.g. garri 1 kg and 2 kg.' },
-] as const
+const kind = ref<MenuItemKind>('meal')
+watch([open, options], () => {
+  if (open.value && !options.value.some(o => o.value === kind.value)) kind.value = options.value[0]?.value ?? 'meal'
+})
+watch(open, (value) => {
+  if (value && failed.value) refresh()
+})
 
 async function onContinue() {
+  if (!options.value.length) return
   open.value = false
   await navigateTo({ path: '/menu/new', query: { type: kind.value, ...(props.categoryId ? { category: props.categoryId } : {}) } })
 }
@@ -25,15 +39,46 @@ async function onContinue() {
   <BaseModal
     v-model:open="open"
     title="What are you adding?"
-    description="Your shop sells meals and groceries."
+    :description="description"
   >
-    <fieldset>
+    <div
+      v-if="failed"
+      class="mb-4 flex flex-col items-start gap-3 rounded-card border border-line p-4 sm:flex-row sm:items-center sm:justify-between"
+      role="alert"
+    >
+      <p class="text-[15px] text-ink">
+        We couldn't load what your shop sells.
+      </p>
+      <BaseButton
+        variant="secondary"
+        size="md"
+        class="w-full shrink-0 sm:w-auto"
+        @click="refresh()"
+      >
+        Try again
+      </BaseButton>
+    </div>
+    <div
+      v-else-if="loading"
+      class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4"
+      aria-busy="true"
+    >
+      <span
+        v-for="n in 2"
+        :key="n"
+        class="h-[88px] animate-pulse rounded-card bg-chip sm:h-[196px]"
+      />
+    </div>
+    <fieldset v-else>
       <legend class="sr-only">
         Item type
       </legend>
-      <div class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+      <div
+        class="mb-4 grid grid-cols-1 gap-3 sm:gap-4"
+        :class="{ 'sm:grid-cols-2': options.length > 1 }"
+      >
         <label
-          v-for="option in OPTIONS"
+          v-for="option in options"
           :key="option.value"
           class="relative flex cursor-pointer items-start gap-3.5 rounded-card border p-4 transition-colors has-[:focus-visible]:shadow-focus sm:flex-col sm:gap-0 sm:p-5"
           :class="kind === option.value ? 'border-[1.5px] border-g-500 bg-g-25' : 'border-line bg-surface hover:border-field'"
@@ -87,6 +132,7 @@ async function onContinue() {
       </BaseButton>
       <BaseButton
         class="flex-1"
+        :disabled="!options.length"
         @click="onContinue"
       >
         Continue

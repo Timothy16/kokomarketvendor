@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MenuCategory } from '~/composables/useMenu'
+import type { MenuSection } from '#shared/types/vendor-api'
 
 definePageMeta({
   layout: 'vendor',
@@ -10,73 +10,73 @@ definePageMeta({
 useSeoMeta({ title: 'Categories · Menu · Koko Market for Business' })
 
 const shop = useSettingsShop()
-const { categories, itemsIn, usedAsChoicesIn, addCategory, renameCategory, setCategoryShown } = useMenu(shop)
+const { sections, loading, failed, refresh, setVisible, add } = useMenuSections(shop)
 const { show } = useVendorToast()
 
-// ---------- Rename / add (one row at a time) ----------
-/** The category being renamed, 'new' while adding, or null. */
-const editingId = ref<string | null>(null)
+/** Adding works against the API but stays hidden for now. Renaming and reordering wait for their APIs. */
+const CAN_ADD = false
+
+// ---------- Add ----------
+const adding = ref(false)
 const name = ref('')
 const error = ref('')
+const saving = ref(false)
 
-async function focusInput() {
+async function startAdd() {
+  adding.value = true
+  name.value = ''
+  error.value = ''
   await nextTick()
   // The list is drawn twice (table and cards); focus the one on screen.
   const inputs = [...document.querySelectorAll<HTMLInputElement>('[data-category-input]')]
   inputs.find(el => el.offsetParent !== null)?.focus()
 }
-
-function startEdit(c: MenuCategory) {
-  editingId.value = c.id
-  name.value = c.name
-  error.value = ''
-  focusInput()
-}
-function startAdd() {
-  editingId.value = 'new'
-  name.value = ''
-  error.value = ''
-  focusInput()
-}
 function cancel() {
-  editingId.value = null
+  adding.value = false
   error.value = ''
 }
 
-function save() {
+async function save() {
   const value = name.value.trim()
   if (!value) {
     error.value = 'Give the category a name.'
     return
   }
-  if (categories.value.some(c => c.id !== editingId.value && c.name.toLowerCase() === value.toLowerCase())) {
+  if (value.length > CATEGORY_NAME_MAX) {
+    error.value = `Keep it to ${CATEGORY_NAME_MAX} characters or fewer.`
+    return
+  }
+  if (sections.value.some(c => c.name.toLowerCase() === value.toLowerCase())) {
     error.value = `You already have a category called ${value}.`
     return
   }
-  // TODO: connect API.
-  if (editingId.value === 'new') {
-    addCategory(value)
-    show(`${value} added`)
+  if (saving.value) return
+  saving.value = true
+  const result = await add(value)
+  saving.value = false
+  if (!result.ok) {
+    error.value = result.message
+    return
   }
-  else if (editingId.value) {
-    renameCategory(editingId.value, value)
-    show('Category renamed')
-  }
+  show(`${value} added`)
   cancel()
 }
 
-function onShown(c: MenuCategory, shown: boolean) {
-  // TODO: connect API.
-  setCategoryShown(c.id, shown)
-  show(shown ? `${c.name} is on your shop page` : `${c.name} is hidden from your shop page`)
+// ---------- Show / hide ----------
+async function onShown(c: MenuSection, visible: boolean) {
+  const result = await setVisible(c, visible)
+  show(result.ok
+    ? (visible ? `${c.name} is on your shop page` : `${c.name} is hidden from your shop page`)
+    : result.message)
 }
 
-watch(() => shop.value.id, cancel)
+watch(() => shop.value.apiId, cancel)
 
 const plural = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
-const th = 'h-[46px] px-3 text-left align-middle text-xs font-bold uppercase tracking-[0.03em] text-faint'
-const editLink = 'rounded-sm px-1 py-1 text-[15px] font-bold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500'
+const th = 'h-[46px] px-3 text-left align-middle text-xs font-bold uppercase tracking-[0.03em] text-faint first:pl-6'
+const cancelLink = 'rounded-sm px-1 py-1 text-[15px] font-bold text-soft hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500'
 const inputClass = 'block h-12 w-full min-w-0 rounded-input border-[1.5px] bg-surface px-4 text-base font-semibold text-ink outline-none transition-[box-shadow] placeholder:font-normal placeholder:text-placeholder focus:shadow-focus sm:text-[15.5px]'
+const EMPTY = 'No categories yet.'
 </script>
 
 <template>
@@ -87,9 +87,10 @@ const inputClass = 'block h-12 w-full min-w-0 rounded-input border-[1.5px] bg-su
         <span class="text-[15px] text-soft">Shown as tabs on your shop page</span>
       </p>
       <BaseButton
+        v-if="CAN_ADD"
         size="md"
         class="w-full sm:h-12 sm:w-auto"
-        :disabled="editingId === 'new'"
+        :disabled="adding || loading || failed"
         @click="startAdd"
       >
         <IconPlus />
@@ -97,62 +98,121 @@ const inputClass = 'block h-12 w-full min-w-0 rounded-input border-[1.5px] bg-su
       </BaseButton>
     </div>
 
-    <!-- Table: tablets and up -->
-    <div class="hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
-      <table class="w-full min-w-[720px] text-[15px] text-ink">
-        <thead class="bg-table-head">
-          <tr>
-            <th
-              :class="th"
-              class="w-12"
-            >
-              <span class="sr-only">Order</span>
-            </th>
-            <th :class="th">
-              Category
-            </th>
-            <th :class="th">
-              Items
-            </th>
-            <th :class="th">
-              Used as choices in
-            </th>
-            <th :class="th">
-              On shop page
-            </th>
-            <th :class="[th, 'pr-6']">
-              <span class="sr-only">Edit</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <template
-            v-for="c in categories"
-            :key="c.id"
-          >
+    <!-- Couldn't load -->
+    <div
+      v-if="failed"
+      class="flex flex-col items-start gap-3 rounded-card border border-line bg-surface p-5 sm:flex-row sm:items-center sm:justify-between"
+      role="alert"
+    >
+      <p class="text-[15px] text-ink">
+        We couldn't load your categories. Check your connection and try again.
+      </p>
+      <BaseButton
+        variant="secondary"
+        size="md"
+        class="w-full shrink-0 sm:w-auto"
+        @click="refresh()"
+      >
+        Try again
+      </BaseButton>
+    </div>
+
+    <template v-else>
+      <!-- Table: tablets and up -->
+      <div class="hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
+        <table
+          class="w-full min-w-[640px] text-[15px] text-ink"
+          :aria-busy="loading"
+        >
+          <thead class="bg-table-head">
+            <tr>
+              <th :class="th">
+                Category
+              </th>
+              <th :class="th">
+                Items
+              </th>
+              <th :class="th">
+                Used as choices in
+              </th>
+              <th :class="[th, 'pr-6']">
+                On shop page
+              </th>
+            </tr>
+          </thead>
+          <tbody v-if="loading">
             <tr
-              v-if="editingId === c.id"
+              v-for="n in 4"
+              :key="n"
+              class="h-[72px] border-t border-line"
+            >
+              <td class="pl-6 pr-3">
+                <span class="block h-4 w-40 animate-pulse rounded-full bg-chip" />
+              </td>
+              <td class="px-3">
+                <span class="block h-3.5 w-16 animate-pulse rounded-full bg-chip" />
+              </td>
+              <td class="px-3">
+                <span class="block h-3.5 w-8 animate-pulse rounded-full bg-chip" />
+              </td>
+              <td class="pl-3 pr-6">
+                <span class="block h-6 w-24 animate-pulse rounded-full bg-chip" />
+              </td>
+            </tr>
+          </tbody>
+          <tbody v-else>
+            <tr
+              v-for="c in sections"
+              :key="c.id"
+              class="h-[72px] border-t border-line"
+              :class="{ 'bg-table-head': !c.visible }"
+            >
+              <td
+                class="pl-6 pr-3 font-bold"
+                :class="c.visible ? 'text-ink' : 'text-faint'"
+              >
+                {{ c.name }}
+              </td>
+              <td class="whitespace-nowrap px-3 text-soft">
+                {{ plural(c.itemCount) }}
+              </td>
+              <td class="px-3 text-faint">
+                —
+              </td>
+              <td class="pl-3 pr-6">
+                <span class="flex items-center gap-2.5">
+                  <BaseSwitch
+                    :model-value="c.visible"
+                    :label="`Show ${c.name} on your shop page`"
+                    @update:model-value="onShown(c, $event)"
+                  />
+                  <span
+                    class="text-[15px] text-soft"
+                    aria-hidden="true"
+                  >{{ c.visible ? 'Shown' : 'Hidden' }}</span>
+                </span>
+              </td>
+            </tr>
+
+            <tr
+              v-if="adding"
               class="border-t border-line"
             >
-              <td class="pl-5">
-                <IconGrip
-                  :size="16"
-                  class="text-faint"
-                />
-              </td>
               <td
-                colspan="4"
-                class="px-3 py-3"
+                colspan="3"
+                class="py-3 pl-6 pr-3"
               >
                 <label
-                  :for="`category-name-${c.id}`"
+                  for="category-name-new"
                   class="sr-only"
-                >Category name</label>
+                >New category name</label>
                 <input
-                  :id="`category-name-${c.id}`"
+                  id="category-name-new"
                   v-model="name"
                   data-category-input
                   type="text"
+                  :maxlength="CATEGORY_NAME_MAX"
+                  placeholder="e.g. Office meals"
                   :class="[inputClass, error ? 'border-danger-solid' : 'border-g-500']"
                   @keydown.enter="save"
                   @keydown.esc.stop.prevent="cancel"
@@ -165,16 +225,17 @@ const inputClass = 'block h-12 w-full min-w-0 rounded-input border-[1.5px] bg-su
                   {{ error }}
                 </p>
               </td>
-              <td class="whitespace-nowrap py-3 pl-3 pr-6 text-right">
+              <td class="whitespace-nowrap py-3 pl-3 pr-6">
                 <span class="inline-flex items-center gap-3">
                   <BaseButton
                     size="md"
                     class="px-5"
+                    :disabled="saving"
                     @click="save"
-                  >Save</BaseButton>
+                  >{{ saving ? 'Saving…' : 'Save' }}</BaseButton>
                   <button
                     type="button"
-                    :class="[editLink, 'text-soft']"
+                    :class="cancelLink"
                     @click="cancel"
                   >
                     Cancel
@@ -182,275 +243,114 @@ const inputClass = 'block h-12 w-full min-w-0 rounded-input border-[1.5px] bg-su
                 </span>
               </td>
             </tr>
-            <tr
-              v-else
-              class="h-[72px] border-t border-line"
-              :class="{ 'bg-table-head': !c.shown }"
-            >
-              <td class="pl-5">
-                <IconGrip
-                  :size="16"
-                  class="text-faint"
-                />
-              </td>
+            <tr v-if="!sections.length && !adding">
               <td
-                class="px-3 font-bold"
-                :class="c.shown ? 'text-ink' : 'text-faint'"
+                colspan="4"
+                class="h-[72px] border-t border-line px-6 text-soft"
               >
-                {{ c.name }}
-              </td>
-              <td class="whitespace-nowrap px-3 text-soft">
-                {{ plural(itemsIn(c.id).length) }}
-              </td>
-              <td class="px-3 py-3">
-                <span
-                  v-if="usedAsChoicesIn(c.id).length"
-                  class="flex flex-wrap gap-2"
-                >
-                  <span
-                    v-for="use in usedAsChoicesIn(c.id)"
-                    :key="use"
-                    class="inline-flex items-center gap-1.5 rounded-sm bg-g-50 px-2.5 py-1.5 text-sm font-semibold text-g-700"
-                  >
-                    <IconLink :size="14" />
-                    {{ use }}
-                  </span>
-                </span>
-                <span
-                  v-else
-                  class="text-faint"
-                >—</span>
-              </td>
-              <td class="px-3">
-                <span class="flex items-center gap-2.5">
-                  <BaseSwitch
-                    :model-value="c.shown"
-                    :label="`Show ${c.name} on your shop page`"
-                    @update:model-value="onShown(c, $event)"
-                  />
-                  <span
-                    class="text-[15px] text-soft"
-                    aria-hidden="true"
-                  >{{ c.shown ? 'Shown' : 'Hidden' }}</span>
-                </span>
-              </td>
-              <td class="pl-3 pr-6 text-right">
-                <button
-                  type="button"
-                  :class="[editLink, c.shown ? 'text-g-700' : 'text-faint']"
-                  @click="startEdit(c)"
-                >
-                  Edit<span class="sr-only"> {{ c.name }}</span>
-                </button>
+                {{ EMPTY }}
               </td>
             </tr>
-          </template>
+          </tbody>
+        </table>
+      </div>
 
-          <tr
-            v-if="editingId === 'new'"
-            class="border-t border-line"
-          >
-            <td class="pl-5">
-              <IconGrip
-                :size="16"
-                class="text-faint"
-              />
-            </td>
-            <td
-              colspan="4"
-              class="px-3 py-3"
-            >
-              <label
-                for="category-name-new"
-                class="sr-only"
-              >New category name</label>
-              <input
-                id="category-name-new"
-                v-model="name"
-                data-category-input
-                type="text"
-                placeholder="e.g. Breakfast"
-                :class="[inputClass, error ? 'border-danger-solid' : 'border-g-500']"
-                @keydown.enter="save"
-                @keydown.esc.stop.prevent="cancel"
-              >
-              <p
-                v-if="error"
-                class="mt-1.5 text-caption text-danger"
-                role="alert"
-              >
-                {{ error }}
-              </p>
-            </td>
-            <td class="whitespace-nowrap py-3 pl-3 pr-6 text-right">
-              <span class="inline-flex items-center gap-3">
-                <BaseButton
-                  size="md"
-                  class="px-5"
-                  @click="save"
-                >Save</BaseButton>
-                <button
-                  type="button"
-                  :class="[editLink, 'text-soft']"
-                  @click="cancel"
-                >
-                  Cancel
-                </button>
-              </span>
-            </td>
-          </tr>
-          <tr v-if="!categories.length && editingId !== 'new'">
-            <td
-              colspan="6"
-              class="h-[72px] border-t border-line px-6 text-soft"
-            >
-              No categories yet. Add one, like Rice dishes, Soups or Drinks.
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- Cards: phones -->
-    <ul class="flex flex-col gap-2.5 md:hidden">
-      <li
-        v-for="c in categories"
-        :key="c.id"
-        class="rounded-card border border-line p-4"
-        :class="c.shown ? 'bg-surface' : 'bg-table-head'"
+      <!-- Cards: phones -->
+      <ul
+        class="flex flex-col gap-2.5 md:hidden"
+        :aria-busy="loading"
       >
-        <template v-if="editingId === c.id">
-          <label
-            :for="`category-card-name-${c.id}`"
-            class="mb-[7px] block text-label text-ink"
-          >Category name</label>
-          <input
-            :id="`category-card-name-${c.id}`"
-            v-model="name"
-            data-category-input
-            type="text"
-            :class="[inputClass, error ? 'border-danger-solid' : 'border-g-500']"
-            @keydown.enter="save"
-            @keydown.esc.stop.prevent="cancel"
+        <template v-if="loading">
+          <li
+            v-for="n in 4"
+            :key="n"
+            class="rounded-card border border-line bg-surface p-4"
           >
-          <p
-            v-if="error"
-            class="mt-1.5 text-caption text-danger"
-            role="alert"
-          >
-            {{ error }}
-          </p>
-          <div class="mt-3 flex gap-3">
-            <BaseButton
-              variant="secondary"
-              size="md"
-              class="flex-1"
-              @click="cancel"
-            >
-              Cancel
-            </BaseButton>
-            <BaseButton
-              size="md"
-              class="flex-1"
-              @click="save"
-            >
-              Save
-            </BaseButton>
-          </div>
+            <span class="block h-4 w-36 animate-pulse rounded-full bg-chip" />
+            <span class="mt-2 block h-3 w-16 animate-pulse rounded-full bg-chip" />
+            <span class="mt-4 block h-6 w-40 animate-pulse rounded-full bg-chip" />
+          </li>
         </template>
         <template v-else>
-          <div class="flex items-start justify-between gap-3">
+          <li
+            v-for="c in sections"
+            :key="c.id"
+            class="rounded-card border border-line p-4"
+            :class="c.visible ? 'bg-surface' : 'bg-table-head'"
+          >
             <p class="min-w-0">
               <span
-                class="block font-bold"
-                :class="c.shown ? 'text-ink' : 'text-faint'"
+                class="block break-words font-bold"
+                :class="c.visible ? 'text-ink' : 'text-faint'"
               >{{ c.name }}</span>
-              <span class="block text-sm text-soft">{{ plural(itemsIn(c.id).length) }}</span>
+              <span class="block text-sm text-soft">{{ plural(c.itemCount) }}</span>
             </p>
-            <button
-              type="button"
-              :class="[editLink, '-mr-1 -mt-1 shrink-0 px-2 py-1.5', c.shown ? 'text-g-700' : 'text-faint']"
-              @click="startEdit(c)"
-            >
-              Edit<span class="sr-only"> {{ c.name }}</span>
-            </button>
-          </div>
-          <p
-            v-if="usedAsChoicesIn(c.id).length"
-            class="mt-2.5 flex flex-wrap gap-2"
+            <div class="mt-3 flex items-center gap-2.5 border-t border-line pt-3">
+              <BaseSwitch
+                :model-value="c.visible"
+                :label="`Show ${c.name} on your shop page`"
+                @update:model-value="onShown(c, $event)"
+              />
+              <span
+                class="text-[15px] text-soft"
+                aria-hidden="true"
+              >{{ c.visible ? 'Shown on shop page' : 'Hidden' }}</span>
+            </div>
+          </li>
+          <li
+            v-if="adding"
+            class="rounded-card border border-line bg-surface p-4"
           >
-            <span
-              v-for="use in usedAsChoicesIn(c.id)"
-              :key="use"
-              class="inline-flex items-center gap-1.5 rounded-sm bg-g-50 px-2.5 py-1 text-[13px] font-semibold text-g-700"
+            <label
+              for="category-card-name-new"
+              class="mb-[7px] block text-label text-ink"
+            >New category</label>
+            <input
+              id="category-card-name-new"
+              v-model="name"
+              data-category-input
+              type="text"
+              :maxlength="CATEGORY_NAME_MAX"
+              placeholder="e.g. Office meals"
+              :class="[inputClass, error ? 'border-danger-solid' : 'border-g-500']"
+              @keydown.enter="save"
+              @keydown.esc.stop.prevent="cancel"
             >
-              <IconLink :size="13" />
-              {{ use }}
-            </span>
-          </p>
-          <div class="mt-3 flex items-center gap-2.5 border-t border-line pt-3">
-            <BaseSwitch
-              :model-value="c.shown"
-              :label="`Show ${c.name} on your shop page`"
-              @update:model-value="onShown(c, $event)"
-            />
-            <span
-              class="text-[15px] text-soft"
-              aria-hidden="true"
-            >{{ c.shown ? 'Shown on shop page' : 'Hidden' }}</span>
-          </div>
+            <p
+              v-if="error"
+              class="mt-1.5 text-caption text-danger"
+              role="alert"
+            >
+              {{ error }}
+            </p>
+            <div class="mt-3 flex gap-3">
+              <BaseButton
+                variant="secondary"
+                size="md"
+                class="flex-1"
+                @click="cancel"
+              >
+                Cancel
+              </BaseButton>
+              <BaseButton
+                size="md"
+                class="flex-1"
+                :disabled="saving"
+                @click="save"
+              >
+                {{ saving ? 'Saving…' : 'Save' }}
+              </BaseButton>
+            </div>
+          </li>
+          <li
+            v-if="!sections.length && !adding"
+            class="rounded-card border border-line bg-surface p-4 text-soft"
+          >
+            {{ EMPTY }}
+          </li>
         </template>
-      </li>
-      <li
-        v-if="editingId === 'new'"
-        class="rounded-card border border-line bg-surface p-4"
-      >
-        <label
-          for="category-card-name-new"
-          class="mb-[7px] block text-label text-ink"
-        >New category</label>
-        <input
-          id="category-card-name-new"
-          v-model="name"
-          data-category-input
-          type="text"
-          placeholder="e.g. Breakfast"
-          :class="[inputClass, error ? 'border-danger-solid' : 'border-g-500']"
-          @keydown.enter="save"
-          @keydown.esc.stop.prevent="cancel"
-        >
-        <p
-          v-if="error"
-          class="mt-1.5 text-caption text-danger"
-          role="alert"
-        >
-          {{ error }}
-        </p>
-        <div class="mt-3 flex gap-3">
-          <BaseButton
-            variant="secondary"
-            size="md"
-            class="flex-1"
-            @click="cancel"
-          >
-            Cancel
-          </BaseButton>
-          <BaseButton
-            size="md"
-            class="flex-1"
-            @click="save"
-          >
-            Save
-          </BaseButton>
-        </div>
-      </li>
-      <li
-        v-if="!categories.length && editingId !== 'new'"
-        class="rounded-card border border-line bg-surface p-4 text-soft"
-      >
-        No categories yet. Add one, like Rice dishes, Soups or Drinks.
-      </li>
-    </ul>
+      </ul>
+    </template>
 
     <p class="flex items-start gap-2 text-sm leading-[1.5] text-soft sm:text-[15px]">
       <IconInfo class="mt-0.5 shrink-0" />

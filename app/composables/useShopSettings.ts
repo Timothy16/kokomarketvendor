@@ -46,14 +46,7 @@ export interface ShopSettings {
   methods: PayoutMethod[]
 }
 
-export const CUISINES = ['Nigerian', 'Rice dishes', 'Swallow & soups', 'Grills', 'Snacks', 'Vegetarian'] as const
 export const PREP_TIMES = [10, 15, 20, 30] as const
-export const PAUSE_OPTIONS = [
-  { label: '30 minutes', value: 30 },
-  { label: '1 hour', value: 60 },
-  { label: '2 hours', value: 120 },
-  { label: 'Rest of today', value: 'today' },
-] as const
 /** Set by Koko Market and paid by the customer (Pickup & delivery tab). */
 export const DELIVERY_FEE = 150
 
@@ -62,16 +55,6 @@ export const SETTINGS_CURRENCIES: readonly { code: SettingsCurrency, name: strin
   { code: 'NGN', name: 'Naira' },
   { code: 'USD', name: 'US dollar' },
 ]
-
-/** Areas drawn around a shop on the (placeholder) delivery-area map. */
-const NEARBY_AREAS: Record<string, string[]> = {
-  Kilimani: ['Lavington', 'Westlands'],
-  Westlands: ['Parklands', 'Kileleshwa'],
-  Lavington: ['Kileleshwa', 'Kilimani'],
-  Karen: ['Langata'],
-  CBD: ['Upper Hill', 'South B'],
-}
-export const nearbyAreas = (area: string) => NEARBY_AREAS[area] ?? []
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 

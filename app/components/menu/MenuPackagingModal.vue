@@ -1,34 +1,51 @@
 <script setup lang="ts">
-/** "Packaging fee": one fee per order, paid to the vendor in full. */
+/** "Packaging fee": one fee per order, paid to the vendor in full. Saved with PUT /vendor/shops/{shopId}/packaging-fee. */
 const open = defineModel<boolean>('open', { default: false })
 const shop = useSettingsShop()
-const { packagingFee, setPackagingFee } = useMenu(shop)
-const { pending, save } = useSettingsSave()
+const packagingFee = usePackagingFee(shop)
+/** Keeps the shop set-up checklist in step (it still reads the fee from the account). */
+const { setPackagingFee } = useMenu(shop)
+const { show } = useVendorToast()
 
 const amount = ref('')
 const charge = ref(true)
 const error = ref('')
+/** The API said no. */
+const saveError = ref('')
+const pending = ref(false)
 
 watch(open, (value) => {
   if (!value) return
-  const fee = packagingFee.value
-  charge.value = fee !== 0
-  amount.value = fee ? String(fee) : fee === null ? '100' : ''
+  const current = packagingFee.fee.value
+  const saved = Number(current?.amount) || 0
+  charge.value = !current?.configured || current.enabled
+  amount.value = saved ? String(saved) : current?.configured ? '' : '100'
   error.value = ''
+  saveError.value = ''
 })
 
 const fee = computed(() => (charge.value ? Math.max(0, Math.round(Number(amount.value.replace(/[^\d.]/g, '')) || 0)) : 0))
 
-function onSave() {
+async function onSave() {
   if (charge.value && fee.value <= 0) {
     error.value = 'Enter the fee, or switch off "Charge a packaging fee".'
     return
   }
+  if (pending.value) return
   error.value = ''
-  save(charge.value ? `Packaging fee saved: ${formatKsh(fee.value)} per order` : 'Packaging fee switched off', () => {
-    setPackagingFee(fee.value)
-    open.value = false
-  })
+  saveError.value = ''
+  pending.value = true
+  // Switched off: keep the last amount, so it's there if they switch it back on.
+  const sent = charge.value ? String(fee.value) : (packagingFee.fee.value?.amount ?? '0')
+  const result = await packagingFee.save(charge.value, sent)
+  pending.value = false
+  if (!result.ok) {
+    saveError.value = result.message
+    return
+  }
+  setPackagingFee(fee.value)
+  show(charge.value ? `Packaging fee saved: ${formatKsh(fee.value)} per order` : 'Packaging fee switched off')
+  open.value = false
 }
 </script>
 
@@ -101,6 +118,13 @@ function onSave() {
         aria-labelledby="charge-packaging-label"
       />
     </div>
+    <p
+      v-if="saveError"
+      class="mb-4 rounded-input bg-danger-bg px-4 py-3 text-sm text-danger"
+      role="alert"
+    >
+      {{ saveError }}
+    </p>
 
     <template #footer>
       <BaseButton

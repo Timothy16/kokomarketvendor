@@ -6,7 +6,7 @@ import type {
   OnboardingSubmitted,
 } from '#shared/types/vendor-api'
 
-/** Only Kenya for now (NGN and Nigeria are hidden). */
+/** Shops are in Kenya for now (payouts can still go to a Nigerian bank). */
 export const ONBOARDING_COUNTRY = 'KE'
 export const ONBOARDING_MARKET = 'KE'
 

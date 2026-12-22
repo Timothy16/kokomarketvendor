@@ -20,7 +20,7 @@ const moved = defineModel<boolean>('moved', { default: false })
 const NAIROBI: MapPoint = { lng: 36.8219, lat: -1.2921 }
 const MAP_STYLE = 'streets-v2-light'
 
-const key = useRuntimeConfig().public.maptilerKey as string
+const key = useRuntimeConfig().public.maptilerApiKey as string
 const container = ref<HTMLDivElement | null>(null)
 const ready = ref(false)
 const failed = ref(!key)

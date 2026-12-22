@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MenuItem } from '~/composables/useMenu'
+import type { MenuListItem, MenuStatusFilter } from '#shared/types/vendor-api'
 
 definePageMeta({
   layout: 'vendor',
@@ -9,77 +9,92 @@ definePageMeta({
 useSeoMeta({ title: 'Menu · Koko Market for Business' })
 
 const shop = useSettingsShop()
-const { menu, categories, items, setItemOn, packagingFee } = useMenu(shop)
-const { show } = useVendorToast()
 
-// ---------- Filters ----------
-type Status = 'all' | 'on' | 'sold-out'
-const STATUSES: { value: Status, label: string }[] = [
+// ---------- Filters (run on the API) ----------
+const STATUSES: { value: MenuStatusFilter, label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'on', label: 'On' },
-  { value: 'sold-out', label: 'Sold out' },
+  { value: 'sold_out', label: 'Sold out' },
 ]
-const selected = ref<string>('all')
-const status = ref<Status>('all')
+/** A category id, or 'all'. */
+const selected = ref('all')
+const status = ref<MenuStatusFilter>('all')
 const query = ref('')
-watch(() => shop.value.id, () => {
+/** The search sent to the API, 0.3 s after typing stops. */
+const q = ref('')
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(query, (value) => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => (q.value = value.trim()), 300)
+})
+onBeforeUnmount(() => clearTimeout(searchTimer))
+watch(() => shop.value.apiId, () => {
   selected.value = 'all'
   status.value = 'all'
   query.value = ''
+  q.value = ''
 })
 
-const countIn = (categoryId: string) => items.value.filter(i => i.categoryId === categoryId).length
+const filters = computed(() => ({ sectionId: selected.value === 'all' ? '' : selected.value, status: status.value, q: q.value }))
+const { menu, loading, updating, failed, refresh } = useShopMenu(shop, filters)
+
+const categories = computed(() => menu.value?.sections ?? [])
+const totalItems = computed(() => menu.value?.totalItems ?? 0)
 const selectedCategory = computed(() => categories.value.find(c => c.id === selected.value) ?? null)
-const scopeItems = computed(() => (selectedCategory.value ? items.value.filter(i => i.categoryId === selected.value) : items.value))
+const scopeCount = computed(() => selectedCategory.value?.itemCount ?? totalItems.value)
+const commission = computed(() => menu.value?.commission ?? { pickupPercent: 5, deliveryPercent: 10 })
 
-const visibleItems = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  return scopeItems.value.filter((i) => {
-    if (status.value === 'on' && !isAvailable(i)) return false
-    if (status.value === 'sold-out' && isAvailable(i)) return false
-    return !q || `${i.name} ${i.brand}`.toLowerCase().includes(q)
-  })
-})
-
-/** Items grouped under their category, in category order. Items whose category is gone go under "Other". */
-const sections = computed(() => {
-  const list = categories.value
-    .map(c => ({ id: c.id, name: c.name, note: c.note, shown: c.shown, items: visibleItems.value.filter(i => i.categoryId === c.id) }))
-  const known = new Set(categories.value.map(c => c.id))
-  list.push({ id: 'other', name: 'Other', note: '', shown: true, items: visibleItems.value.filter(i => !known.has(i.categoryId)) })
-  return list.filter(s => s.items.length)
-})
+/** Categories with matching items, each in the API's item order. */
+const sections = computed(() => categories.value
+  .filter(c => c.items.length)
+  .map(c => ({ ...c, items: [...c.items].sort((a, b) => a.position - b.position) })))
 
 const emptyMessage = computed(() => {
-  if (query.value.trim()) return `Nothing matches “${query.value.trim()}”.`
-  if (status.value === 'sold-out') return 'Nothing is sold out.'
+  if (q.value) return `Nothing matches “${q.value}”.`
+  if (status.value === 'sold_out') return 'Nothing is sold out.'
   if (status.value === 'on') return 'No items are switched on.'
   return 'No items in this category yet.'
 })
 
 // ---------- Actions ----------
-function toggle(item: MenuItem, on: boolean) {
-  setItemOn(item.id, on)
-  show(on ? `${item.name} is back on` : `${item.name} is switched off`)
+const { setAvailable } = useMenuItems(shop)
+const { show } = useVendorToast()
+
+/** The switch moves straight away; the row then takes the API's answer (or flips back). */
+async function toggle(item: MenuListItem, available: boolean) {
+  item.available = available
+  const result = await setAvailable(item.id, available)
+  if (!result.ok) {
+    item.available = !available
+    show(result.message)
+    return
+  }
+  const { soldOut, price, variants, photos } = result.item
+  Object.assign(item, { available: result.item.available, soldOut, price, variants, photos })
+  show(available ? `${item.name} is back on` : `${item.name} is switched off`)
 }
 
 const addOpen = ref(false)
 const packagingOpen = ref(false)
+/** Always asks what's being added (the kinds come from the shop). */
 function onAdd() {
-  const sells = menu.value.sells
-  if (sells.length > 1) {
-    addOpen.value = true
-    return
-  }
-  navigateTo({ path: '/menu/new', query: { type: sells[0] ?? 'meal', ...(selectedCategory.value ? { category: selected.value } : {}) } })
+  addOpen.value = true
 }
 
+// ---------- Packaging fee ----------
+const packagingFee = usePackagingFee(shop)
 const packaging = computed(() => {
-  const fee = packagingFee.value
-  if (fee === null) return { title: 'Packaging fee · Not set', text: 'Set a fee for packs and bags. It\'s added to every order and paid to you in full.', action: 'Set fee' }
-  if (fee === 0) return { title: 'Packaging fee · Off', text: 'Customers aren\'t charged for packaging.', action: 'Edit' }
-  return { title: `Packaging fee · ${formatKsh(fee)} per order`, text: 'For the pack and bag. Added to every order at checkout and paid to you in full.', action: 'Edit' }
+  const fee = packagingFee.fee.value
+  if (packagingFee.failed.value) return { title: 'Packaging fee', text: 'We couldn\'t load your packaging fee.', action: 'Try again' }
+  if (!fee) return null
+  if (!fee.configured) return { title: 'Packaging fee · Not set', text: 'Set a fee for packs and bags. It\'s added to every order and paid to you in full.', action: 'Set fee' }
+  if (!fee.enabled) return { title: 'Packaging fee · Off', text: 'Customers aren\'t charged for packaging.', action: 'Edit' }
+  return { title: `Packaging fee · ${formatAmount(fee.amount)} per order`, text: 'For the pack and bag. Added to every order at checkout and paid to you in full.', action: 'Edit' }
 })
+function onPackaging() {
+  if (packagingFee.failed.value) packagingFee.refresh()
+  else packagingOpen.value = true
+}
 
 const th = 'h-[46px] whitespace-nowrap px-3 text-left align-middle text-xs font-bold uppercase tracking-[0.03em] text-faint first:pl-6 last:pr-6'
 const td = 'px-3 py-3 align-middle first:pl-6 last:pr-6'
@@ -92,6 +107,10 @@ const tabClass = (active: boolean) => [
   'h-10 flex-1 rounded-input px-4 text-[15px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500 sm:flex-none',
   active ? 'bg-g-50 text-g-700' : 'text-soft hover:text-ink',
 ]
+const itemName = (item: MenuListItem) => {
+  const pack = item.kind === 'GROCERY' ? featuredVariant(item) : null
+  return pack ? `${item.name} · ${pack.label}` : item.name
+}
 </script>
 
 <template>
@@ -104,7 +123,20 @@ const tabClass = (active: boolean) => [
       <p class="px-2.5 pb-2 pt-1.5 text-overline uppercase text-faint">
         Categories
       </p>
-      <ul class="flex flex-col gap-0.5">
+      <ul
+        v-if="loading"
+        class="flex flex-col gap-2 px-2.5 py-1.5"
+      >
+        <li
+          v-for="n in 6"
+          :key="n"
+          class="h-7 animate-pulse rounded-full bg-chip"
+        />
+      </ul>
+      <ul
+        v-else
+        class="flex flex-col gap-0.5"
+      >
         <li>
           <button
             type="button"
@@ -114,7 +146,7 @@ const tabClass = (active: boolean) => [
             @click="selected = 'all'"
           >
             All items
-            <span class="text-sm font-semibold">{{ items.length }}</span>
+            <span class="text-sm font-semibold">{{ totalItems }}</span>
           </button>
         </li>
         <li
@@ -124,18 +156,18 @@ const tabClass = (active: boolean) => [
           <button
             type="button"
             class="flex h-11 w-full items-center justify-between gap-3 rounded-input px-2.5 text-left text-[15px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
-            :class="selected === c.id ? 'bg-g-50 font-semibold text-g-700' : c.shown ? 'font-medium text-ink hover:bg-app' : 'font-medium text-faint hover:bg-app'"
+            :class="selected === c.id ? 'bg-g-50 font-semibold text-g-700' : c.visible ? 'font-medium text-ink hover:bg-app' : 'font-medium text-faint hover:bg-app'"
             :aria-current="selected === c.id ? 'true' : undefined"
             @click="selected = c.id"
           >
             <span class="min-w-0 truncate">
               {{ c.name }}
               <span
-                v-if="!c.shown"
+                v-if="!c.visible"
                 class="text-xs"
               >· Hidden</span>
             </span>
-            <span class="shrink-0 text-sm text-faint">{{ countIn(c.id) }}</span>
+            <span class="shrink-0 text-sm text-faint">{{ c.itemCount }}</span>
           </button>
         </li>
       </ul>
@@ -159,22 +191,32 @@ const tabClass = (active: boolean) => [
         >
           <IconShoppingBag :size="20" />
         </span>
-        <div class="min-w-0 flex-1">
-          <h2 class="text-[15px] font-bold leading-[1.35] text-ink sm:text-[16px]">
-            {{ packaging.title }}
-          </h2>
-          <p class="mt-0.5 text-sm leading-[1.45] text-soft">
-            {{ packaging.text }}
-          </p>
-        </div>
-        <button
-          type="button"
-          :class="[linkClass, 'shrink-0 px-1 py-2 text-[15px]']"
-          aria-haspopup="dialog"
-          @click="packagingOpen = true"
+        <div
+          v-if="!packaging"
+          class="min-w-0 flex-1"
+          aria-busy="true"
         >
-          {{ packaging.action }}<span class="sr-only"> packaging fee</span>
-        </button>
+          <span class="block h-4 w-48 max-w-full animate-pulse rounded-full bg-chip" />
+          <span class="mt-2 block h-3.5 w-72 max-w-full animate-pulse rounded-full bg-chip" />
+        </div>
+        <template v-else>
+          <div class="min-w-0 flex-1">
+            <h2 class="text-[15px] font-bold leading-[1.35] text-ink sm:text-[16px]">
+              {{ packaging.title }}
+            </h2>
+            <p class="mt-0.5 text-sm leading-[1.45] text-soft">
+              {{ packaging.text }}
+            </p>
+          </div>
+          <button
+            type="button"
+            :class="[linkClass, 'shrink-0 px-1 py-2 text-[15px]']"
+            :aria-haspopup="packagingFee.failed.value ? undefined : 'dialog'"
+            @click="onPackaging"
+          >
+            {{ packaging.action }}<span class="sr-only"> packaging fee</span>
+          </button>
+        </template>
       </section>
 
       <!-- Categories: a scrolling row of chips below xl -->
@@ -182,26 +224,35 @@ const tabClass = (active: boolean) => [
         class="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:-mx-8 md:px-8 xl:hidden [&::-webkit-scrollbar]:hidden"
         aria-label="Categories"
       >
-        <button
-          type="button"
-          :class="chipClass(selected === 'all')"
-          :aria-current="selected === 'all' ? 'true' : undefined"
-          @click="selected = 'all'"
-        >
-          All items
-          <span class="text-sm opacity-70">{{ items.length }}</span>
-        </button>
-        <button
-          v-for="c in categories"
-          :key="c.id"
-          type="button"
-          :class="[chipClass(selected === c.id), { 'text-faint': !c.shown && selected !== c.id }]"
-          :aria-current="selected === c.id ? 'true' : undefined"
-          @click="selected = c.id"
-        >
-          {{ c.name }}
-          <span class="text-sm opacity-70">{{ countIn(c.id) }}</span>
-        </button>
+        <template v-if="loading">
+          <span
+            v-for="n in 4"
+            :key="n"
+            class="h-10 w-24 shrink-0 animate-pulse rounded-full bg-chip"
+          />
+        </template>
+        <template v-else>
+          <button
+            type="button"
+            :class="chipClass(selected === 'all')"
+            :aria-current="selected === 'all' ? 'true' : undefined"
+            @click="selected = 'all'"
+          >
+            All items
+            <span class="text-sm opacity-70">{{ totalItems }}</span>
+          </button>
+          <button
+            v-for="c in categories"
+            :key="c.id"
+            type="button"
+            :class="[chipClass(selected === c.id), { 'text-faint': !c.visible && selected !== c.id }]"
+            :aria-current="selected === c.id ? 'true' : undefined"
+            @click="selected = c.id"
+          >
+            {{ c.name }}
+            <span class="text-sm opacity-70">{{ c.itemCount }}</span>
+          </button>
+        </template>
         <NuxtLink
           to="/menu/categories"
           :class="[chipClass(false), 'text-g-700']"
@@ -216,7 +267,10 @@ const tabClass = (active: boolean) => [
         <div class="flex min-w-0 flex-1 items-center justify-between gap-3">
           <h2 class="flex min-w-0 items-baseline gap-2">
             <span class="truncate text-[20px] font-extrabold tracking-[-0.03em] text-ink sm:text-[22px]">{{ selectedCategory?.name ?? 'All items' }}</span>
-            <span class="shrink-0 text-[15px] text-soft">{{ scopeItems.length }} {{ scopeItems.length === 1 ? 'item' : 'items' }}</span>
+            <span
+              v-if="menu"
+              class="shrink-0 text-[15px] text-soft"
+            >{{ scopeCount }} {{ scopeCount === 1 ? 'item' : 'items' }}</span>
           </h2>
           <BaseButton
             size="md"
@@ -270,9 +324,47 @@ const tabClass = (active: boolean) => [
         </div>
       </div>
 
+      <!-- Couldn't load -->
+      <div
+        v-if="failed"
+        class="flex flex-col items-start gap-3 rounded-card border border-line bg-surface p-5 sm:flex-row sm:items-center sm:justify-between"
+        role="alert"
+      >
+        <p class="text-[15px] text-ink">
+          We couldn't load your menu. Check your connection and try again.
+        </p>
+        <BaseButton
+          variant="secondary"
+          size="md"
+          class="w-full shrink-0 sm:w-auto"
+          @click="refresh()"
+        >
+          Try again
+        </BaseButton>
+      </div>
+
+      <!-- Loading -->
+      <div
+        v-else-if="loading"
+        class="flex flex-col gap-2.5"
+        aria-busy="true"
+      >
+        <div
+          v-for="n in 4"
+          :key="n"
+          class="flex items-center gap-3.5 rounded-card border border-line bg-surface p-3"
+        >
+          <span class="size-[52px] shrink-0 animate-pulse rounded-sm bg-chip" />
+          <span class="min-w-0 flex-1">
+            <span class="block h-4 w-2/3 max-w-[260px] animate-pulse rounded-full bg-chip" />
+            <span class="mt-2 block h-3.5 w-1/3 max-w-[160px] animate-pulse rounded-full bg-chip" />
+          </span>
+        </div>
+      </div>
+
       <!-- No items at all -->
       <section
-        v-if="!items.length"
+        v-else-if="!totalItems"
         class="flex flex-col items-center rounded-card border border-line bg-surface px-6 py-12 text-center"
       >
         <span
@@ -297,7 +389,12 @@ const tabClass = (active: boolean) => [
         </BaseButton>
       </section>
 
-      <template v-else>
+      <div
+        v-else
+        class="transition-opacity"
+        :class="{ 'opacity-60': updating }"
+        :aria-busy="updating"
+      >
         <!-- Table: wide screens -->
         <div class="hidden overflow-x-auto rounded-card border border-line bg-surface xl:block">
           <table class="w-full min-w-[720px] text-[15px] text-ink">
@@ -313,10 +410,10 @@ const tabClass = (active: boolean) => [
                   Your price
                 </th>
                 <th :class="th">
-                  Pickup +5%
+                  Pickup +{{ commission.pickupPercent }}%
                 </th>
                 <th :class="th">
-                  Delivery +10%
+                  Delivery +{{ commission.deliveryPercent }}%
                 </th>
                 <th :class="th">
                   On
@@ -348,13 +445,9 @@ const tabClass = (active: boolean) => [
                 >
                   <span class="text-[13px] font-bold uppercase tracking-[0.05em] text-soft">{{ section.name }}</span>
                   <span
-                    v-if="!section.shown"
+                    v-if="!section.visible"
                     class="text-[13px] text-faint"
                   > · hidden from your shop page</span>
-                  <span
-                    v-else-if="section.note"
-                    class="text-[13px] text-faint"
-                  > · {{ section.note }}</span>
                 </th>
               </tr>
               <tr
@@ -365,49 +458,54 @@ const tabClass = (active: boolean) => [
                 <td :class="td">
                   <div
                     class="flex items-center gap-3.5"
-                    :class="{ 'opacity-45': !isAvailable(item) }"
+                    :class="{ 'opacity-45': !canOrder(item) }"
                   >
                     <MenuThumb
-                      :src="item.photos[0]"
-                      :kind="item.kind"
+                      :src="item.photos[0]?.url"
+                      :kind="item.kind === 'MEAL' ? 'meal' : 'grocery'"
+                      :alt="item.name"
                       class="size-[52px] rounded-sm"
                     />
                     <div class="min-w-0">
                       <p class="font-bold leading-[1.35]">
-                        {{ item.kind === 'grocery' && featuredPack(item) ? `${item.name} · ${featuredPack(item)!.size}` : item.name }}
+                        {{ itemName(item) }}
                       </p>
                       <p class="mt-1 flex items-center gap-2 text-sm text-soft">
                         <BaseTag
-                          :tone="item.kind === 'meal' ? 'warning' : 'info'"
+                          :tone="item.kind === 'MEAL' ? 'warning' : 'info'"
                           size="sm"
                         >
-                          {{ item.kind === 'meal' ? 'Meal' : 'Grocery' }}
+                          {{ item.kind === 'MEAL' ? 'Meal' : 'Grocery' }}
                         </BaseTag>
                         <IconLink
-                          v-if="item.groups.length"
+                          v-if="item.choiceGroupCount"
                           :size="14"
                           class="shrink-0"
                         />
-                        <span class="min-w-0">{{ itemSummary(item) }}</span>
+                        <span class="min-w-0">{{ menuItemSummary(item) }}</span>
+                        <span
+                          v-if="item.soldOut"
+                          class="shrink-0 font-semibold text-ink"
+                        >· Sold out</span>
                       </p>
                     </div>
                   </div>
                 </td>
-                <td :class="[td, 'whitespace-nowrap', { 'opacity-45': !isAvailable(item) }]">
+                <td :class="[td, 'whitespace-nowrap', { 'opacity-45': !canOrder(item) }]">
                   {{ item.prepMinutes ? `${item.prepMinutes} min` : '—' }}
                 </td>
-                <td :class="[td, 'whitespace-nowrap font-bold', { 'opacity-45': !isAvailable(item) }]">
-                  {{ formatPrice(listPrice(item)) }}
+                <td :class="[td, 'whitespace-nowrap font-bold', { 'opacity-45': !canOrder(item) }]">
+                  {{ formatAmount(shownPrice(item).vendor) }}
                 </td>
-                <td :class="[td, 'whitespace-nowrap font-semibold text-g-700', { 'opacity-45': !isAvailable(item) }]">
-                  {{ formatPrice(pickupPrice(listPrice(item))) }}
+                <td :class="[td, 'whitespace-nowrap font-semibold text-g-700', { 'opacity-45': !canOrder(item) }]">
+                  {{ formatAmount(shownPrice(item).pickup) }}
                 </td>
-                <td :class="[td, 'whitespace-nowrap font-semibold text-g-700', { 'opacity-45': !isAvailable(item) }]">
-                  {{ formatPrice(deliveryPrice(listPrice(item))) }}
+                <td :class="[td, 'whitespace-nowrap font-semibold text-g-700', { 'opacity-45': !canOrder(item) }]">
+                  {{ formatAmount(shownPrice(item).delivery) }}
                 </td>
                 <td :class="td">
                   <BaseSwitch
-                    :model-value="item.on"
+                    :model-value="item.available"
                     :label="`${item.name} on`"
                     @update:model-value="toggle(item, $event)"
                   />
@@ -444,7 +542,7 @@ const tabClass = (active: boolean) => [
             >
               {{ section.name }}
               <span
-                v-if="!section.shown"
+                v-if="!section.visible"
                 class="font-normal normal-case tracking-normal text-faint"
               >· hidden</span>
             </h3>
@@ -457,34 +555,35 @@ const tabClass = (active: boolean) => [
                 <NuxtLink
                   :to="`/menu/${item.id}`"
                   class="flex min-w-0 flex-1 items-center gap-3 rounded-card py-3 pl-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500 active:bg-g-25"
-                  :class="{ 'opacity-50': !isAvailable(item) }"
+                  :class="{ 'opacity-50': !canOrder(item) }"
                 >
                   <MenuThumb
-                    :src="item.photos[0]"
-                    :kind="item.kind"
+                    :src="item.photos[0]?.url"
+                    :kind="item.kind === 'MEAL' ? 'meal' : 'grocery'"
+                    :alt="item.name"
                     class="size-[60px] rounded-sm"
                   />
                   <span class="min-w-0 flex-1">
                     <span class="block truncate font-bold leading-[1.35] text-ink">
-                      {{ item.kind === 'grocery' && featuredPack(item) ? `${item.name} · ${featuredPack(item)!.size}` : item.name }}
+                      {{ itemName(item) }}
                     </span>
                     <span class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px] text-soft">
                       <BaseTag
-                        :tone="item.kind === 'meal' ? 'warning' : 'info'"
+                        :tone="item.kind === 'MEAL' ? 'warning' : 'info'"
                         size="sm"
                       >
-                        {{ item.kind === 'meal' ? 'Meal' : 'Grocery' }}
+                        {{ item.kind === 'MEAL' ? 'Meal' : 'Grocery' }}
                       </BaseTag>
-                      <span class="truncate">{{ itemSummary(item) }}</span>
+                      <span class="truncate">{{ item.soldOut ? 'Sold out' : menuItemSummary(item) }}</span>
                     </span>
                     <span class="mt-1 block truncate text-[13px] text-soft">
-                      <strong class="text-[15px] font-bold text-ink">{{ formatPrice(listPrice(item)) }}</strong>
-                      · <span class="font-semibold text-g-700">{{ formatPrice(deliveryPrice(listPrice(item))).replace('KSh ', '') }}</span> delivery
+                      <strong class="text-[15px] font-bold text-ink">{{ formatAmount(shownPrice(item).vendor) }}</strong>
+                      · <span class="font-semibold text-g-700">{{ formatAmount(shownPrice(item).delivery).replace('KSh ', '') }}</span> delivery
                     </span>
                   </span>
                 </NuxtLink>
                 <BaseSwitch
-                  :model-value="item.on"
+                  :model-value="item.available"
                   :label="`${item.name} on`"
                   @update:model-value="toggle(item, $event)"
                 />
@@ -492,7 +591,7 @@ const tabClass = (active: boolean) => [
             </ul>
           </section>
         </div>
-      </template>
+      </div>
     </div>
 
     <MenuAddModal

@@ -3,7 +3,8 @@ import type { VendorShop } from '~/composables/useVendorAccount'
 
 /** "Finish setting up {shop}" bar above the Overview numbers, for shops that aren't live yet. */
 const props = withDefaults(defineProps<{ shop: VendorShop, primary?: boolean }>(), { primary: true })
-const { doneCount, totalCount, firstOpen } = useShopSetup(() => props.shop)
+// Progress from GET /vendor/shops, like the Shops page card.
+const { summary } = useShopSetup(() => props.shop)
 </script>
 
 <template>
@@ -27,19 +28,19 @@ const { doneCount, totalCount, firstOpen } = useShopSetup(() => props.shop)
         </p>
         <div class="mt-2 flex items-center gap-3">
           <BaseProgress
-            :value="doneCount"
-            :max="totalCount"
+            :value="summary.done"
+            :max="summary.total"
             size="md"
             :label="`${shop.name} set-up progress`"
             class="max-w-60 flex-1"
           />
-          <span class="whitespace-nowrap text-sm font-bold text-g-700">{{ doneCount }} of {{ totalCount }} done</span>
+          <span class="whitespace-nowrap text-sm font-bold text-g-700">{{ summary.done }} of {{ summary.total }} done</span>
         </div>
         <p
-          v-if="firstOpen"
+          v-if="summary.next"
           class="mt-1.5 text-caption text-soft"
         >
-          {{ firstOpen.nextText }}
+          {{ summary.next }}
         </p>
       </div>
     </div>

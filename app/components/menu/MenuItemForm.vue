@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChoiceGroup, MenuItem } from '~/composables/useMenu'
+import type { ChoiceGroup, MenuItem, PackSize } from '~/composables/useMenu'
 
 /**
  * A meal or grocery item: details, choices (meals) or pack sizes (groceries), a live customer preview
@@ -8,8 +8,13 @@ import type { ChoiceGroup, MenuItem } from '~/composables/useMenu'
 const props = defineProps<{ item: MenuItem, isNew?: boolean }>()
 
 const shop = useSettingsShop()
-const { categories, saveItem, deleteItem, groupChoices, category } = useMenu(shop)
+const { groupChoices } = useMenu(shop)
+// Categories come from the API; Add item and Save changes go through the API.
+const { sections: categories, loading: categoriesLoading } = useMenuSections(shop)
+const { uploadPhoto, create, update, setAvailable, setVariantStock, remove } = useMenuItems(shop)
+const { rates, pickup, delivery } = useCommission(shop)
 const { show } = useVendorToast()
+const category = (id: string) => categories.value.find(c => c.id === id)
 
 const draft = ref<MenuItem>(cloneItem(props.item))
 watch(() => props.item, item => (draft.value = cloneItem(item)))
@@ -17,13 +22,16 @@ const isMeal = computed(() => draft.value.kind === 'meal')
 
 // ---------- Fields ----------
 const priceText = ref(props.item.price ? String(props.item.price) : '')
-watch(priceText, value => (draft.value.price = Math.max(0, Math.round(Number(value.replace(/[^\d.]/g, '')) || 0))))
+watch(priceText, value => (draft.value.price = Math.max(0, Math.round((Number(value.replace(/[^\d.]/g, '')) || 0) * 100) / 100)))
 
 const categoryName = computed({
   get: () => category(draft.value.categoryId)?.name ?? '',
   set: (name: string) => (draft.value.categoryId = categories.value.find(c => c.name === name)?.id ?? draft.value.categoryId),
 })
 const categoryNames = computed(() => categories.value.map(c => c.name))
+
+/** True while a photo uploads. */
+const photosBusy = ref(false)
 
 const PREP_LABELS = MEAL_PREP_TIMES.map(m => `${m} min`)
 const prepLabel = computed({
@@ -63,6 +71,9 @@ function onGroupRemove(id: string) {
 // ---------- Save / delete ----------
 const errors = ref({ name: '', category: '', price: '', packs: '' })
 const saving = ref(false)
+/** The API said no. */
+const saveError = ref('')
+const saveErrorRef = ref<HTMLElement | null>(null)
 
 function validate() {
   const d = draft.value
@@ -79,38 +90,100 @@ function validate() {
   return !Object.values(errors.value).some(Boolean)
 }
 
-async function onSave() {
+/** A new item asks "Add … to your menu?" before it's sent. */
+const confirmOpen = ref(false)
+
+function onSave() {
   if (saving.value) return
+  saveError.value = ''
   if (!validate()) {
     show('Check the highlighted fields')
     return
   }
+  if (photosBusy.value) {
+    show('Wait for the photo to finish uploading')
+    return
+  }
+  draft.value.name = draft.value.name.trim()
+  // A new item asks first; changes save straight away.
+  if (props.isNew) confirmOpen.value = true
+  else saveItem()
+}
+
+async function showSaveError(message: string) {
+  saveError.value = message
+  await nextTick()
+  saveErrorRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
+
+async function addItem() {
+  if (saving.value) return
   saving.value = true
-  try {
-    // TODO: connect API: save the item.
-    await new Promise(resolve => setTimeout(resolve, 500))
-    draft.value.name = draft.value.name.trim()
-    const saved = saveItem(draft.value)
-    if (props.isNew) {
-      show(`${saved.name} added to your menu`)
-      await navigateTo('/menu')
-    }
-    else {
-      show('Changes saved')
-    }
+  const result = await create(draft.value)
+  saving.value = false
+  confirmOpen.value = false
+  if (!result.ok) return showSaveError(result.message)
+  show(`${draft.value.name} added to your menu`)
+  await navigateTo('/menu')
+}
+
+async function saveItem() {
+  saving.value = true
+  const result = await update(draft.value, props.item)
+  saving.value = false
+  if (!result.ok) return showSaveError(result.message)
+  show(`${draft.value.name} saved`)
+  await navigateTo('/menu')
+}
+
+/** "Available to order": on a saved item it changes straight away (PATCH …/availability). */
+async function onAvailable(on: boolean) {
+  draft.value.on = on
+  if (props.isNew) return
+  const result = await setAvailable(props.item.id, on)
+  if (!result.ok) {
+    draft.value.on = !on
+    show(result.message)
+    return
   }
-  finally {
-    saving.value = false
+  draft.value.on = result.item.available
+  show(on ? `${draft.value.name} is back on` : `${draft.value.name} is switched off`)
+}
+
+/** Pack sizes the API already has; their In stock switch changes straight away. */
+const savedPackIds = new Set(props.isNew ? [] : props.item.packs.map(p => p.id))
+
+async function onPackStock(pack: PackSize, inStock: boolean) {
+  pack.inStock = inStock
+  if (!savedPackIds.has(pack.id)) return
+  const label = pack.size || 'This size'
+  const result = await setVariantStock(props.item.id, pack.id, inStock)
+  if (!result.ok) {
+    pack.inStock = !inStock
+    show(result.message)
+    return
   }
+  // Take the API's stock for every saved size.
+  for (const v of result.item.variants) {
+    const p = draft.value.packs.find(x => x.id === v.id)
+    if (p) p.inStock = v.inStock
+  }
+  show(inStock ? `${label} is back in stock` : `${label} is sold out`)
 }
 
 const deleteOpen = ref(false)
+const deleting = ref(false)
 async function onDelete() {
-  // TODO: connect API: delete the item.
-  const name = props.item.name
-  deleteItem(props.item.id)
+  if (deleting.value) return
+  deleting.value = true
+  const result = await remove(props.item.id)
+  deleting.value = false
   deleteOpen.value = false
-  show(`${name} deleted`)
+  if (!result.ok) {
+    show(result.message)
+    return
+  }
+  show(`${props.item.name} deleted`)
   await navigateTo('/menu')
 }
 
@@ -138,8 +211,11 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
           </h2>
           <MenuPhotos
             v-model="draft.photos"
+            v-model:ids="draft.photoIds"
+            v-model:busy="photosBusy"
             :kind="draft.kind"
             :name="draft.name"
+            :upload="uploadPhoto"
             class="mt-4"
           />
 
@@ -163,7 +239,7 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
                   :error="errors.category"
                 />
                 <p
-                  v-if="!categories.length"
+                  v-if="!categoriesLoading && !categories.length"
                   class="mt-1.5 text-caption text-soft"
                 >
                   No categories yet. <NuxtLink
@@ -205,24 +281,24 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
               </div>
               <div>
                 <p class="mb-[7px] text-label leading-[normal] text-ink">
-                  Pickup (+5%)
+                  Pickup (+{{ rates.pickupPercent }}%)
                 </p>
                 <p
                   :class="calcTile"
                   aria-live="polite"
                 >
-                  {{ formatPrice(pickupPrice(draft.price)) }}
+                  {{ formatPrice(pickup(draft.price)) }}
                 </p>
               </div>
               <div>
                 <p class="mb-[7px] text-label leading-[normal] text-ink">
-                  Delivery (+10%)
+                  Delivery (+{{ rates.deliveryPercent }}%)
                 </p>
                 <p
                   :class="calcTile"
                   aria-live="polite"
                 >
-                  {{ formatPrice(deliveryPrice(draft.price)) }}
+                  {{ formatPrice(delivery(draft.price)) }}
                 </p>
               </div>
             </div>
@@ -256,7 +332,7 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
                 :error="errors.category"
               />
               <p
-                v-if="!categories.length"
+                v-if="!categoriesLoading && !categories.length"
                 class="mt-1.5 text-caption text-soft"
               >
                 No categories yet. <NuxtLink
@@ -322,7 +398,7 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
                   {{ g.question }}
                 </h3>
                 <BaseTag
-                  v-if="g.source === 'category'"
+                  v-if="g.source === 'category' && !categoriesLoading"
                   tone="brand"
                 >
                   <IconLink :size="13" />
@@ -398,7 +474,7 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
               class="hidden grid-cols-[76px_112px_minmax(0,1fr)_minmax(0,1fr)_116px_40px] items-center gap-3 bg-table-head px-5 py-3 text-xs font-bold uppercase tracking-[0.03em] text-faint md:grid"
               aria-hidden="true"
             >
-              <span>Size</span><span>Your price</span><span>Pickup +5%</span><span>Delivery +10%</span><span>In stock</span><span />
+              <span>Size</span><span>Your price</span><span>Pickup +{{ rates.pickupPercent }}%</span><span>Delivery +{{ rates.deliveryPercent }}%</span><span>In stock</span><span />
             </div>
             <div
               v-for="(p, index) in draft.packs"
@@ -444,14 +520,15 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
                 class="col-span-2 flex flex-wrap gap-x-4 text-sm text-soft md:contents"
                 :class="{ 'opacity-50': !p.inStock }"
               >
-                <span class="whitespace-nowrap md:text-[15px] md:font-bold md:text-g-700"><span class="md:sr-only">Pickup </span><span class="font-semibold text-g-700">{{ formatPrice(pickupPrice(p.price)) }}</span></span>
-                <span class="whitespace-nowrap md:text-[15px] md:font-bold md:text-g-700"><span class="md:sr-only">Delivery </span><span class="font-semibold text-g-700">{{ formatPrice(deliveryPrice(p.price)) }}</span></span>
+                <span class="whitespace-nowrap md:text-[15px] md:font-bold md:text-g-700"><span class="md:sr-only">Pickup </span><span class="font-semibold text-g-700">{{ formatPrice(pickup(p.price)) }}</span></span>
+                <span class="whitespace-nowrap md:text-[15px] md:font-bold md:text-g-700"><span class="md:sr-only">Delivery </span><span class="font-semibold text-g-700">{{ formatPrice(delivery(p.price)) }}</span></span>
               </p>
               <div class="col-span-2 flex items-center justify-between gap-3 border-t border-line pt-3 md:contents">
                 <span class="flex items-center gap-2.5">
                   <BaseSwitch
-                    v-model="p.inStock"
+                    :model-value="p.inStock"
                     :label="`${p.size || `Pack ${index + 1}`} in stock`"
+                    @update:model-value="onPackStock(p, $event)"
                   />
                   <span
                     class="whitespace-nowrap text-[15px] text-soft md:text-sm"
@@ -487,6 +564,15 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
             Stock counts and low-stock swaps are coming later. For now, switch a size off when it runs out.
           </p>
         </section>
+
+        <p
+          v-if="saveError"
+          ref="saveErrorRef"
+          class="rounded-card bg-danger-bg px-5 py-4 text-[15px] text-danger"
+          role="alert"
+        >
+          {{ saveError }}
+        </p>
 
         <!-- Phones and tablets: preview below the form -->
         <details class="group rounded-card border border-line bg-surface xl:hidden">
@@ -537,8 +623,9 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
     <div class="sticky bottom-[calc(80px+env(safe-area-inset-bottom))] z-10 -mx-4 -mb-8 mt-6 flex items-center gap-3 border-t border-line bg-surface px-4 py-3 md:-mx-8 md:px-8 lg:-bottom-10 lg:-mb-10 lg:py-4">
       <span class="flex min-w-0 items-center gap-2.5">
         <BaseSwitch
-          v-model="draft.on"
+          :model-value="draft.on"
           aria-labelledby="available-label"
+          @update:model-value="onAvailable"
         />
         <span
           id="available-label"
@@ -568,7 +655,12 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
           class="min-w-[132px] md:min-w-[200px]"
           @click="onSave"
         >
-          {{ isNew ? 'Add item' : 'Save changes' }}
+          <template v-if="isNew">
+            Add item
+          </template>
+          <template v-else>
+            <span class="sm:hidden">Save</span><span class="hidden sm:inline">Save changes</span>
+          </template>
         </BaseButton>
       </span>
     </div>
@@ -581,6 +673,31 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
       @save="onGroupSave"
       @remove="onGroupRemove"
     />
+
+    <BaseModal
+      v-if="isNew"
+      v-model:open="confirmOpen"
+      :title="`Add ${draft.name} to your menu?`"
+      :description="`It goes on ${shop.name}'s menu${draft.on ? ' and customers can order it straight away' : ', switched off until you turn it on'}.`"
+    >
+      <template #footer>
+        <BaseButton
+          variant="secondary"
+          class="w-[108px] shrink-0 sm:w-[200px]"
+          :disabled="saving"
+          @click="confirmOpen = false"
+        >
+          Cancel
+        </BaseButton>
+        <BaseButton
+          class="flex-1"
+          :loading="saving"
+          @click="addItem"
+        >
+          Add item
+        </BaseButton>
+      </template>
+    </BaseModal>
 
     <BaseModal
       v-if="!isNew"
@@ -599,6 +716,7 @@ const calcTile = 'flex h-[54px] items-center rounded-input bg-g-50 px-4 text-[17
         <BaseButton
           variant="destructive"
           class="flex-1"
+          :loading="deleting"
           @click="onDelete"
         >
           Delete item

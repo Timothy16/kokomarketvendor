@@ -1,79 +1,120 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'vendor', vendorTitle: 'Settings' })
-useSeoMeta({ title: 'Login · Settings · Koko Market for Business' })
+useSeoMeta({ title: 'Password · Settings · Koko Market for Business' })
 
-const { comingSoon } = useVendorToast()
-// TODO: connect API: the account's login email and signed-in devices.
-const loginEmail = 'orders@kitchenette.co.ke'
-const devices = ['Laptop', 'Adaeze\'s phone']
+const session = useVendorSession()
+const { show } = useVendorToast()
+const loginEmail = computed(() => session.me.value?.email ?? '')
+
+const current = ref('')
+const password = ref('')
+const confirm = ref('')
+const errors = ref<{ current?: string, password?: string, confirm?: string }>({})
+const formError = ref('')
+const pending = ref(false)
+const strength = usePasswordStrength(password)
+
+function validate() {
+  const next: typeof errors.value = {}
+  if (!current.value) next.current = 'Enter your current password.'
+  if (!password.value) next.password = 'Create a new password.'
+  else if (strength.value.level < MIN_PASSWORD_LEVEL) next.password = PASSWORD_HINT
+  else if (password.value === current.value) next.password = 'Use a password different from your current one.'
+  if (confirm.value !== password.value) next.confirm = 'The passwords don\'t match.'
+  errors.value = next
+  return !Object.keys(next).length
+}
+
+async function onChange() {
+  if (pending.value) return
+  formError.value = ''
+  if (!validate()) {
+    const first = errors.value.current ? 'current-password' : errors.value.password ? 'new-password' : 'confirm-password'
+    document.getElementById(first)?.focus()
+    return
+  }
+  pending.value = true
+  const result = await session.changePassword(current.value, password.value)
+  pending.value = false
+  if (!result.ok) {
+    formError.value = result.message
+    return
+  }
+  current.value = password.value = confirm.value = ''
+  show('Password changed')
+}
 </script>
 
 <!-- One login for all shops, so this tab is the same whichever shop is selected. -->
 <template>
   <SettingsShell>
-    <SettingsCard title="Login">
-      <div class="mt-4">
-        <BaseInput
-          id="login-email"
-          :model-value="loginEmail"
-          label="Login email"
-          type="email"
-          autocomplete="email"
-          readonly
-        />
-      </div>
-
-      <div class="mt-4">
-        <label
-          for="login-password"
-          class="mb-[7px] block text-label leading-[normal] text-ink"
-        >Password</label>
-        <div class="flex h-[54px] items-center gap-3 rounded-input border border-field bg-surface pl-[14px] pr-2">
-          <input
-            id="login-password"
-            type="password"
-            value="••••••••••"
+    <SettingsCard title="Change password">
+      <form
+        novalidate
+        @submit.prevent="onChange"
+      >
+        <div class="mt-4 flex flex-col gap-4">
+          <BaseInput
+            id="login-email"
+            :model-value="loginEmail"
+            label="Login email"
+            type="email"
+            autocomplete="username"
             readonly
-            tabindex="-1"
-            aria-label="Password (hidden)"
-            class="min-w-0 flex-1 bg-transparent text-[15.5px] text-ink outline-none"
-          >
-          <button
-            type="button"
-            class="shrink-0 rounded-sm px-2 py-1.5 text-[15px] font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
-            @click="comingSoon('Change password')"
-          >
-            Change<span class="sr-only"> password</span>
-          </button>
+          />
+          <BasePasswordInput
+            id="current-password"
+            v-model="current"
+            label="Current password"
+            autocomplete="current-password"
+            :error="errors.current"
+          />
+          <div>
+            <BasePasswordInput
+              id="new-password"
+              v-model="password"
+              label="New password"
+              autocomplete="new-password"
+              :hint="PASSWORD_HINT"
+              :error="errors.password"
+            />
+            <BasePasswordStrength
+              v-if="password"
+              :strength="strength"
+              class="mt-3.5"
+            />
+          </div>
+          <BasePasswordInput
+            id="confirm-password"
+            v-model="confirm"
+            label="Confirm new password"
+            autocomplete="new-password"
+            :error="errors.confirm"
+          />
         </div>
-      </div>
 
-      <p class="mt-3 flex items-start gap-2 text-sm leading-[1.5] text-soft">
-        <IconInfo
-          :size="16"
-          class="mt-0.5 shrink-0"
-        />
-        One login for all your shops. If you share it with staff, change the password when someone leaves.
-      </p>
+        <p class="mt-4 flex items-start gap-2 text-sm leading-[1.5] text-soft">
+          <IconInfo
+            :size="16"
+            class="mt-0.5 shrink-0"
+          />
+          One login for all your shops. If you share it with staff, change the password when someone leaves.
+        </p>
 
-      <div class="mt-5 flex flex-col gap-3 rounded-card border border-line p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div>
-          <p class="text-[16px] font-bold leading-[1.3] text-ink">
-            Signed in on {{ devices.length }} devices
-          </p>
-          <p class="mt-0.5 text-sm text-soft">
-            {{ devices.join(' · ') }}
-          </p>
-        </div>
-        <BaseButton
-          variant="secondary"
-          size="md"
-          class="w-full shrink-0 sm:h-12 sm:w-auto"
-          @click="comingSoon('Sign out other devices')"
+        <p
+          v-if="formError"
+          class="mt-4 rounded-input bg-danger-bg px-4 py-3 text-[15px] text-danger"
+          role="alert"
         >
-          Sign out others
-        </BaseButton>
-      </div>
+          {{ formError }}
+        </p>
+
+        <SettingsSaveBar
+          label="Change password"
+          :loading="pending"
+          submit
+        />
+      </form>
     </SettingsCard>
   </SettingsShell>
 </template>

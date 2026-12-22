@@ -45,9 +45,8 @@ function openShop(shop: VendorShop) {
 }
 
 const message = ref('')
-function onSaved(id: string, added: boolean) {
-  const shop = shops.value.find(s => s.id === id)
-  message.value = added ? `${shop?.name ?? 'Shop'} added. Finish setting it up to go live.` : 'Changes saved.'
+function onSaved(name: string, added: boolean) {
+  message.value = added ? `${name} sent for review. We'll let you know once it's approved.` : 'Changes saved.'
   setTimeout(() => (message.value = ''), 4000)
 }
 </script>

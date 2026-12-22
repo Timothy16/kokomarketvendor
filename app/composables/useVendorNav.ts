@@ -84,14 +84,7 @@ export function useVendorNav() {
     return count ? `${count} WhatsApp · SMS · email` : 'Not set up yet'
   })
 
-  /** "Shop open" switch: on when every live shop in view is open. */
-  const shopsOpen = computed(() => {
-    const live = shopsInView.value.filter(s => s.status === 'live')
-    return live.length > 0 && live.every(s => s.open)
-  })
-  const hasLiveShop = computed(() => shopsInView.value.some(s => s.status === 'live'))
-
-  return { items, isActive, reviewTag, ordersStatus, alertsLabel, shopsOpen, hasLiveShop }
+  return { items, isActive, reviewTag, ordersStatus, alertsLabel }
 }
 
 /**

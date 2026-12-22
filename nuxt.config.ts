@@ -26,8 +26,8 @@ export default defineNuxtConfig({
     // Koko Market API, server only (NUXT_API_BASE). The app calls it through server/api/v1.
     apiBase: '',
     public: {
-      // Set NUXT_PUBLIC_MAPTILER_KEY in .env. Restrict the key to your domains in the MapTiler dashboard.
-      maptilerKey: '',
+      // Set NUXT_PUBLIC_MAPTILER_API_KEY in .env. Restrict the key to your domains in the MapTiler dashboard.
+      maptilerApiKey: '',
       // Vendor support contacts (Help & support). Placeholders from the design until the real ones are set:
       // NUXT_PUBLIC_SUPPORT_PHONE / NUXT_PUBLIC_SUPPORT_WHATSAPP / NUXT_PUBLIC_SUPPORT_EMAIL.
       supportPhone: '+254 700 000 000',

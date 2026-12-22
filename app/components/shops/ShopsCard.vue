@@ -6,7 +6,8 @@ import type { ShopApiStatus } from '#shared/types/vendor-api'
 const props = defineProps<{ shop: VendorShop }>()
 const emit = defineEmits<{ open: [], edit: [] }>()
 
-const { doneCount, totalCount, firstOpen } = useShopSetup(() => props.shop)
+// Set-up progress as the API counts it (GET /vendor/shops), else from the set-up tasks.
+const { summary: progress } = useShopSetup(() => props.shop)
 const live = computed(() => props.shop.status === 'live')
 
 /** Tag from the API's shop status; sample shops (no apiStatus) go by their own status. */
@@ -21,13 +22,13 @@ const tag = computed(() => TAGS[props.shop.apiStatus ?? (live.value ? 'live' : '
 /** "Kilimani · Opposite Yaya Centre", or whichever of the two is known. */
 const address = computed(() => [props.shop.area, props.shop.landmark].filter(Boolean).join(' · '))
 
-// Menu, sales and payout have no API yet: a real shop shows "—" rather than sample figures.
+// Real shops: menu and payout from GET /vendor/shops; sales have no API yet, so "—".
 const figures = computed(() => {
-  if (props.shop.apiId) return { menu: '—', today: '—', payout: '—', timing: '—' }
-  const { setup, today, payout } = props.shop
+  const { apiId, progress: known, setup, today, payout } = props.shop
+  if (apiId && !known) return { menu: '—', today: '—', payout: '—', timing: '—' }
   return {
-    menu: `${setup.menuItemCount} items`,
-    today: formatKsh(today.sales),
+    menu: `${setup.menuItemCount} ${setup.menuItemCount === 1 ? 'item' : 'items'}`,
+    today: apiId ? '—' : formatKsh(today.sales),
     payout: `${payout.method} · ${payout.currency}`,
     timing: PAYOUT_FREQUENCIES.find(f => f.value === payout.frequency)?.title ?? '—',
   }
@@ -120,19 +121,19 @@ const figures = computed(() => {
         <template v-else>
           <div class="flex items-center gap-4">
             <BaseProgress
-              :value="doneCount"
-              :max="totalCount"
+              :value="progress.done"
+              :max="progress.total"
               size="md"
               :label="`${shop.name} set-up progress`"
               class="flex-1"
             />
-            <span class="whitespace-nowrap text-[15px] font-bold text-g-700">{{ doneCount }} of {{ totalCount }} done</span>
+            <span class="whitespace-nowrap text-[15px] font-bold text-g-700">{{ progress.done }} of {{ progress.total }} done</span>
           </div>
           <p
-            v-if="firstOpen"
+            v-if="progress.next"
             class="mt-2.5 text-sm text-soft"
           >
-            {{ firstOpen.nextText }}
+            {{ progress.next }}
           </p>
         </template>
       </div>

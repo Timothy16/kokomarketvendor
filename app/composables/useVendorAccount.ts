@@ -1,6 +1,6 @@
 import type { Currency, DocumentKey, DocumentState, PayoutFrequency } from './useRegistration'
 import { emptyDocument } from './useRegistration'
-import type { OnboardingFile, ShopApiStatus, ShopApplication, VendorProfile } from '#shared/types/vendor-api'
+import type { OnboardingFile, ShopApiStatus, ShopApplication, VendorProfile, VendorShopDetails } from '#shared/types/vendor-api'
 
 const SHOP_API_STATUSES: ShopApiStatus[] = ['pending_review', 'setup_pending', 'live', 'rejected']
 
@@ -37,6 +37,10 @@ export interface VendorShop {
   status: 'setting-up' | 'live'
   /** The shop's status in the API (real shops only): pending_review, setup_pending, live or rejected. */
   apiStatus?: ShopApiStatus
+  /** From GET /vendor/shops: set-up progress as the API counts it. */
+  progress?: VendorShopDetails['setup']
+  /** From GET /vendor/shops: can be picked as "Same as this shop" for a new shop's payout. */
+  canReusePayout?: boolean
   /** Open right now, from the shop's opening hours. */
   open: boolean
   /** Paused by the vendor: an ISO time, 'manual' (until turned back on) or null. */
@@ -239,6 +243,16 @@ export const shortName = (fullName: string) => {
 export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? ''
 
 /** Short label for a shop's payout: "M-Pesa · +254 712 ••• 678". */
+/** A payout from GET /vendor/shops, as the app shows it. */
+function toShopPayout(p: NonNullable<VendorShopDetails['payout']>): ShopPayout {
+  return {
+    method: p.method === 'mpesa' ? 'M-Pesa' : 'Bank',
+    account: p.maskedAccount,
+    currency: p.currency as Currency,
+    frequency: p.frequency as PayoutFrequency,
+  }
+}
+
 export const payoutAccountLabel = (payout: ShopPayout) => `${payout.method} · ${payout.account}`
 
 /**
@@ -250,8 +264,10 @@ export function useVendorAccount() {
   const account = useState<VendorAccount>('vendor-account', approvedSample)
   const nuxtApp = useNuxtApp()
 
+  /** The picked shop, kept in a cookie so it survives a reload (only the id; the API checks every request). */
+  const shopCookie = useCookie<string>('koko_selected_shop', { default: () => 'all', sameSite: 'lax', maxAge: 60 * 60 * 24 * 365 })
   /** 'all' or a shop id. Only approved accounts with several shops can pick "All shops". */
-  const selectedShopId = useState<string>('vendor-selected-shop', () => 'all')
+  const selectedShopId = useState<string>('vendor-selected-shop', () => shopCookie.value || 'all')
 
   const isApproved = computed(() => account.value.status === 'approved')
   const shops = computed(() => account.value.shops)
@@ -265,24 +281,7 @@ export function useVendorAccount() {
 
   function selectShop(id: string) {
     selectedShopId.value = id
-  }
-
-  /** Adds a shop after approval. It starts empty and is reviewed before it can go live. */
-  function addShop(shop: Pick<VendorShop, 'name' | 'area' | 'landmark' | 'phone' | 'logoUrl' | 'coverUrl' | 'payout'>) {
-    // TODO: connect API: create the shop.
-    const base = shop.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'shop'
-    let id = base
-    for (let n = 2; shops.value.some(s => s.id === id); n++) id = `${base}-${n}`
-    account.value.shops.push({
-      ...shop,
-      id,
-      status: 'setting-up',
-      open: false,
-      pausedUntil: null,
-      setup: { menuItemCount: 0, openingHours: '', staffNumbers: [], packagingFee: null, photosAdded: Boolean(shop.logoUrl && shop.coverUrl) },
-      today: emptyToday(),
-    })
-    return id
+    shopCookie.value = id
   }
 
   function updateShop(id: string, changes: Partial<Pick<VendorShop, 'name' | 'area' | 'landmark' | 'phone' | 'logoUrl' | 'coverUrl' | 'payout'>>) {
@@ -293,43 +292,6 @@ export function useVendorAccount() {
     if (changes.logoUrl !== undefined || changes.coverUrl !== undefined) {
       shop.setup.photosAdded = Boolean(shop.logoUrl && shop.coverUrl)
     }
-  }
-
-  /**
-   * "Shop open" switch in the top bar: opens or pauses the live shops in view.
-   * On screen only. TODO: connect API (pausing a shop overrides its opening hours).
-   */
-  function setShopsOpen(open: boolean) {
-    shopsInView.value.filter(s => s.status === 'live').forEach((s) => {
-      s.open = open
-      s.pausedUntil = open ? null : 'manual'
-    })
-  }
-
-  /** "Pause the shop" on the Hours tab: minutes, 'today' (rest of today) or 'manual'. On screen only. */
-  function pauseShop(id: string, length: number | 'today' | 'manual') {
-    const shop = shops.value.find(s => s.id === id)
-    if (!shop) return
-    // TODO: connect API: pause the shop (and resume it automatically when the time is up).
-    shop.open = false
-    if (length === 'manual') {
-      shop.pausedUntil = 'manual'
-    }
-    else if (length === 'today') {
-      const end = new Date()
-      end.setHours(23, 59, 0, 0)
-      shop.pausedUntil = end.toISOString()
-    }
-    else {
-      shop.pausedUntil = new Date(Date.now() + length * 60_000).toISOString()
-    }
-  }
-
-  function resumeShop(id: string) {
-    const shop = shops.value.find(s => s.id === id)
-    if (!shop) return
-    shop.open = true
-    shop.pausedUntil = null
   }
 
   async function goLive(id: string) {
@@ -345,7 +307,7 @@ export function useVendorAccount() {
    * requested puts the account in "needs-action".
    * Everything else (menu, orders, numbers, set-up) stays sample data until those APIs exist.
    */
-  function applyProfile(me: VendorProfile, application: ShopApplication | null, files: OnboardingFile[] = []) {
+  function applyProfile(me: VendorProfile, application: ShopApplication | null, files: OnboardingFile[] = [], details: VendorShopDetails[] | null = null) {
     const first = me.shops[0]
     const approved = Boolean(first?.isApproved)
     const next = approved ? approvedSample() : inReviewSample()
@@ -380,14 +342,26 @@ export function useVendorAccount() {
       next.reason = application?.decisionReason ?? ''
       next.submittedAt = application?.submittedAt ?? next.submittedAt
     }
-    if (me.shops.length) {
-      next.shops = me.shops.map((shop, i) => {
+    // Shops from GET /vendor/shops (with payout and progress), else the summary in /vendor/me.
+    const list = details ?? me.shops
+    if (list.length) {
+      next.shops = list.map((shop, i) => {
         const base = next.shops[i] ?? { ...(approved ? kilimani() : next.shops[0]!), id: `shop-${i + 1}` }
         const logoUrl = shop.shopLogoUrl ?? ''
         const coverUrl = shop.shopCoverUrl ?? ''
         const apiStatus = SHOP_API_STATUSES.find(s => s === shop.status)
+        const more = 'setup' in shop
+          ? {
+              progress: shop.setup,
+              canReusePayout: shop.canReusePayout,
+              payout: shop.payout ? toShopPayout(shop.payout) : base.payout,
+            }
+          : {}
         return {
           ...base,
+          ...more,
+          // The API id, so the remembered shop stays the same shop.
+          id: shop.id,
           name: shop.name,
           apiId: shop.id,
           apiStatus,
@@ -396,18 +370,23 @@ export function useVendorAccount() {
           landmark: shop.landmark?.trim() ?? '',
           logoUrl,
           coverUrl,
-          setup: { ...base.setup, photosAdded: Boolean(logoUrl && coverUrl) },
+          setup: {
+            ...base.setup,
+            menuItemCount: 'menuItemCount' in shop ? shop.menuItemCount : base.setup.menuItemCount,
+            photosAdded: Boolean(logoUrl && coverUrl),
+          },
         }
       })
     }
     account.value = next
-    selectedShopId.value = 'all'
+    // Keep the picked shop through every refresh; fall back to All shops if it's gone.
+    if (selectedShopId.value !== 'all' && !next.shops.some(s => s.id === selectedShopId.value)) selectShop('all')
   }
 
   /** Back to the sample account (after log out). */
   function resetSample() {
     account.value = approvedSample()
-    selectedShopId.value = 'all'
+    selectShop('all')
   }
 
   async function logOut() {
@@ -418,7 +397,7 @@ export function useVendorAccount() {
   /** Dev only: switch the sample account between "not approved yet" and "approved". */
   function setPreviewState(state: 'in-review' | 'approved') {
     account.value = state === 'approved' ? approvedSample() : inReviewSample()
-    selectedShopId.value = 'all'
+    selectShop('all')
   }
 
   return {
@@ -432,11 +411,7 @@ export function useVendorAccount() {
     selectShop,
     applyProfile,
     resetSample,
-    addShop,
     updateShop,
-    setShopsOpen,
-    pauseShop,
-    resumeShop,
     goLive,
     logOut,
     setPreviewState,

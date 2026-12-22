@@ -12,26 +12,29 @@ export interface MenuCategory {
 }
 
 /** How many choices a customer must or may pick in a group. */
-export type ChoiceRule = 'exactly-1' | 'up-to-1' | 'up-to-2' | 'up-to-3' | 'up-to-5'
+export type ChoiceRule = 'exactly-1' | 'exactly-2' | 'exactly-3' | 'up-to-1' | 'up-to-2' | 'up-to-3'
 
 export const CHOICE_RULES: readonly { value: ChoiceRule, label: string }[] = [
   { value: 'exactly-1', label: 'Pick exactly 1' },
-  { value: 'up-to-1', label: 'Pick up to 1 (optional)' },
-  { value: 'up-to-2', label: 'Pick up to 2 (optional)' },
-  { value: 'up-to-3', label: 'Pick up to 3 (optional)' },
-  { value: 'up-to-5', label: 'Pick up to 5 (optional)' },
+  { value: 'exactly-2', label: 'Pick exactly 2' },
+  { value: 'exactly-3', label: 'Pick exactly 3' },
+  { value: 'up-to-1', label: 'Optional — pick up to 1' },
+  { value: 'up-to-2', label: 'Optional — pick up to 2' },
+  { value: 'up-to-3', label: 'Optional — pick up to 3' },
 ]
 
 export function ruleInfo(rule: ChoiceRule) {
-  const required = rule === 'exactly-1'
+  const required = rule.startsWith('exactly')
   const max = Number(rule.split('-').pop())
   return {
     required,
+    /** minSelect / maxSelect for the API. */
+    min: required ? max : 0,
     max,
     /** "Required · pick 1" / "Optional · up to 2" (item page). */
     tag: required ? `Required · pick ${max}` : `Optional · up to ${max}`,
     /** "Required" / "Up to 2" (customer preview). */
-    short: required ? 'Required' : `Up to ${max}`,
+    short: required ? (max === 1 ? 'Required' : `Pick ${max}`) : `Up to ${max}`,
   }
 }
 
@@ -40,6 +43,19 @@ export interface TypedChoice {
   name: string
   /** Extra on top of the item's price, at your price (0 = no extra). */
   price: number
+}
+
+/** An item offered as a choice, from GET /menu (your price). */
+export interface ChoiceOption {
+  id: string
+  name: string
+  price: number
+  available: boolean
+  /** The item's first photo ('' for none) and kind, for its thumbnail. */
+  photo?: string
+  kind?: MenuItemKind
+  /** The saved option's own id (saved groups only), sent back on update. */
+  optionId?: string
 }
 
 export interface ChoiceGroup {
@@ -51,8 +67,12 @@ export interface ChoiceGroup {
   categoryId: string
   /** Items of that category on offer. */
   itemIds: string[]
+  /** The category's items as the API listed them (name, price), so the form and preview can show them. */
+  options?: ChoiceOption[]
   typed: TypedChoice[]
   rule: ChoiceRule
+  /** A saved group's minSelect/maxSelect, kept on update while its rule is unchanged. */
+  limits?: { min: number, max: number }
 }
 
 export interface PackSize {
@@ -70,8 +90,10 @@ export interface MenuItem {
   brand: string
   description: string
   categoryId: string
-  /** Up to 2. Empty shows a placeholder. */
+  /** Up to 3; the first is the cover. Empty shows a placeholder. */
   photos: string[]
+  /** Uploaded photo ids (POST /menu/photos), in the same order as photos. */
+  photoIds: string[]
   /** Meals: your price. Groceries use pack sizes. */
   price: number
   prepMinutes: number | null
@@ -92,7 +114,7 @@ export interface ShopMenu {
   items: MenuItem[]
 }
 
-export const MAX_PHOTOS = 2
+export const MAX_PHOTOS = 3
 export const MEAL_PREP_TIMES = [5, 10, 15, 20, 25, 30, 45, 60] as const
 
 /** Your price plus Koko Market's 5% (pickup) or 10% (delivery), to the cent. */
@@ -136,6 +158,7 @@ export function emptyItem(kind: MenuItemKind, categoryId = ''): MenuItem {
     description: '',
     categoryId,
     photos: [],
+    photoIds: [],
     price: 0,
     prepMinutes: kind === 'meal' ? 15 : null,
     on: true,
@@ -271,6 +294,9 @@ export function useMenu(shopRef: MaybeRefOrGetter<VendorShop>) {
 
   /** A group's choices with their current names, prices and whether customers can see them. */
   function groupChoices(group: ChoiceGroup) {
+    if (group.source === 'category' && group.options) {
+      return group.options.filter(o => group.itemIds.includes(o.id))
+    }
     if (group.source === 'typed') {
       return group.typed.filter(t => t.name.trim()).map(t => ({ id: t.id, name: t.name, price: t.price, available: true }))
     }

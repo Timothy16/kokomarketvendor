@@ -1,3 +1,4 @@
+import type { ShopOverview } from '#shared/types/vendor-api'
 import type { TrackerStep, VendorShop } from './useVendorAccount'
 
 export type SetupTaskStatus = 'todo' | 'done' | 'progress'
@@ -20,6 +21,28 @@ export interface SetupTask {
   nextText: string
 }
 
+type TaskCard = Omit<SetupTask, 'tag'>
+
+/** The API's step keys (GET …/overview, nextStep in GET /vendor/shops) → the board's cards. */
+const STEP_CARDS: Record<string, string> = {
+  menu: 'menu',
+  hours: 'hours',
+  staffNumbers: 'staff',
+  packagingFee: 'packaging',
+  documents: 'documents',
+  verifyContact: 'verify',
+}
+
+/** What's still needed to go live, for "Set your opening hours to go live." */
+const BLOCKERS: Record<string, string> = {
+  menu: 'add at least one menu item',
+  hours: 'set your opening hours',
+  staffNumbers: 'add staff numbers',
+  packagingFee: 'set a packaging fee',
+  documents: 'upload your documents',
+  verifyContact: 'verify your email',
+}
+
 /** "Today, 10:42 AM" or "4 Nov, 10:42 AM". */
 export function formatSubmittedAt(iso: string) {
   const submitted = new Date(iso)
@@ -33,18 +56,62 @@ export function formatSubmittedAt(iso: string) {
 }
 
 /**
- * Set-up tasks, progress and go-live rules for one shop.
- * Before approval the board also shows the business tasks (documents, verified contacts).
+ * GET /vendor/shops/{shopId}/overview: set-up steps and go-live for one shop, asked again each time
+ * the board opens and when the vendor comes back to the tab. Plus POST …/go-live.
  */
-export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
+export function useShopOverview(shopRef: MaybeRefOrGetter<VendorShop>) {
+  const api = useApi()
+  const shop = computed(() => toValue(shopRef))
+  const { data, status, refresh } = useAsyncData(
+    () => `shop-overview-${shop.value.apiId ?? 'none'}`,
+    () => (shop.value.apiId ? api<ShopOverview>(`/vendor/shops/${shop.value.apiId}/overview`) : Promise.resolve(null)),
+    { server: false, lazy: true },
+  )
+
+  function onVisible() {
+    if (document.visibilityState === 'visible' && shop.value.apiId) refresh()
+  }
+  onMounted(() => document.addEventListener('visibilitychange', onVisible))
+  onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
+
+  async function goLive() {
+    try {
+      await api<{ status: string }>(`/vendor/shops/${shop.value.apiId}/go-live`, { method: 'POST' })
+    }
+    catch (error) {
+      return { ok: false as const, message: apiErrorMessage(error) }
+    }
+    // The board, the Shops page and the switcher all show it live.
+    await Promise.all([refresh(), useVendorSession().refresh(true)])
+    return { ok: true as const }
+  }
+
+  return {
+    overview: computed(() => data.value ?? null),
+    loading: computed(() => !data.value && (status.value === 'pending' || status.value === 'idle')),
+    failed: computed(() => !data.value && status.value === 'error'),
+    refresh,
+    goLive,
+  }
+}
+
+/**
+ * Set-up tasks, progress and go-live rules for one shop.
+ * With the shop's overview (from the API), the steps, counts and go-live follow it. Without it (sample
+ * shops), they're worked out here, and before approval the board also shows the business tasks.
+ */
+export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>, overviewRef: MaybeRefOrGetter<ShopOverview | null> = null) {
   const { account, isApproved } = useVendorAccount()
   const shop = computed(() => toValue(shopRef))
+  const overview = computed(() => toValue(overviewRef))
 
-  const tasks = computed<SetupTask[]>(() => {
+  /** Every card, with its status as this app knows it. */
+  const cards = computed<Record<string, TaskCard>>(() => {
     const s = shop.value.setup
+    const a = account.value
     const area = shop.value.area
-    const list: Omit<SetupTask, 'tag'>[] = [
-      {
+    return {
+      menu: {
         key: 'menu',
         title: 'Add your menu',
         description: 'Add meals, extras and prices. Items stay hidden from customers until we approve your shop.',
@@ -55,10 +122,10 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         optional: false,
         nextText: area ? `Next: add menu items. ${area} has its own menu.` : 'Next: add menu items.',
       },
-      {
+      hours: {
         key: 'hours',
         title: 'Set opening hours',
-        description: s.openingHours || 'When customers can order from this shop.',
+        description: 'When customers can order from this shop.',
         icon: 'clock',
         status: s.openingHours ? 'done' : 'todo',
         actionLabel: 'Set hours',
@@ -66,7 +133,7 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         optional: false,
         nextText: 'Next: set opening hours, so customers know when to order.',
       },
-      {
+      staff: {
         key: 'staff',
         title: 'Add staff numbers',
         description: 'Up to 2 WhatsApp numbers get every new order, plus SMS.',
@@ -77,7 +144,7 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         optional: false,
         nextText: 'Next: add staff numbers that get new orders.',
       },
-      {
+      packaging: {
         key: 'packaging',
         title: 'Set a packaging fee',
         description: 'For the pack and bag, e.g. KSh 100. Added to each order.',
@@ -88,11 +155,7 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         optional: false,
         nextText: 'Next: set a packaging fee.',
       },
-    ]
-
-    // After approval every shop counts its photos; before it, only missing photos show up.
-    if (isApproved.value || !s.photosAdded) {
-      list.push({
+      photos: {
         key: 'photos',
         title: 'Add logo and cover photo',
         description: 'Customers see these on your shop page. Shops with photos get more orders.',
@@ -104,37 +167,62 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
         action: isApproved.value ? undefined : 'photos',
         optional: false,
         nextText: 'Next: add a logo and cover photo.',
-      })
+      },
+      documents: {
+        key: 'documents',
+        title: 'Upload documents',
+        description: 'Optional. Can speed up your review.',
+        icon: 'file',
+        status: a.documentsUploaded >= a.documentsTotal ? 'done' : a.documentsUploaded > 0 ? 'progress' : 'todo',
+        actionLabel: 'Upload',
+        actionTo: '/settings/documents',
+        optional: true,
+        nextText: '',
+      },
+      verify: {
+        key: 'verify',
+        title: 'Verify your email',
+        description: 'Confirmed when you signed up.',
+        icon: 'shield',
+        status: a.contactsVerified ? 'done' : 'todo',
+        actionLabel: 'Verify',
+        actionTo: '/settings',
+        optional: false,
+        nextText: 'Next: verify your phone and email.',
+      },
     }
+  })
 
-    if (!isApproved.value) {
-      const a = account.value
-      list.push(
-        {
-          key: 'documents',
-          title: 'Upload documents',
-          description: 'Optional. Can speed up your review.',
-          icon: 'file',
-          status: a.documentsUploaded >= a.documentsTotal ? 'done' : a.documentsUploaded > 0 ? 'progress' : 'todo',
-          actionLabel: 'Upload',
-          actionTo: '/settings/documents',
-          optional: true,
-          nextText: '',
-        },
-        {
-          key: 'verify',
-          title: 'Verify your email',
-          description: 'Confirmed when you signed up.',
-          icon: 'shield',
-          status: a.contactsVerified ? 'done' : 'todo',
-          actionLabel: 'Verify',
-          actionTo: '/settings',
-          optional: false,
-          nextText: 'Next: verify your phone and email.',
-        },
-      )
+  /** The API's steps, in its order, plus the photo card while a logo or cover is missing (not counted). */
+  const apiTasks = computed<SetupTask[] | null>(() => {
+    const o = overview.value
+    if (!o) return null
+    const list: SetupTask[] = o.steps.flatMap((step) => {
+      const card = cards.value[STEP_CARDS[step.key] ?? '']
+      if (!card) return []
+      const done = step.state === 'done'
+      return [{
+        ...card,
+        optional: step.optional,
+        status: done ? 'done' : step.progress ? 'progress' : 'todo',
+        tag: done ? 'Done' : step.progress ? `${step.progress.done} of ${step.progress.total}` : 'To do',
+      }]
+    })
+    if (!shop.value.setup.photosAdded) {
+      const photos: SetupTask = { ...cards.value.photos!, optional: true, tag: 'To do' }
+      const firstOptional = list.findIndex(t => t.optional)
+      list.splice(firstOptional === -1 ? list.length : firstOptional, 0, photos)
     }
+    return list
+  })
 
+  /** Sample shops: the tasks as this app works them out. */
+  const localTasks = computed<SetupTask[]>(() => {
+    const c = cards.value
+    const list: TaskCard[] = [c.menu!, c.hours!, c.staff!, c.packaging!]
+    // After approval every shop counts its photos; before it, only missing photos show up.
+    if (isApproved.value || !shop.value.setup.photosAdded) list.push(c.photos!)
+    if (!isApproved.value) list.push(c.documents!, c.verify!)
     const a = account.value
     return list.map(task => ({
       ...task,
@@ -144,15 +232,35 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
     }))
   })
 
+  const tasks = computed(() => apiTasks.value ?? localTasks.value)
   const counted = computed(() => tasks.value.filter(t => !t.optional))
-  const doneCount = computed(() => counted.value.filter(t => t.status === 'done').length)
-  const totalCount = computed(() => counted.value.length)
+  const doneCount = computed(() => overview.value?.doneCount ?? counted.value.filter(t => t.status === 'done').length)
+  const totalCount = computed(() => overview.value?.stepCount ?? counted.value.length)
   const firstOpen = computed(() => counted.value.find(t => t.status !== 'done'))
   /** Only the first open task gets the solid primary button. */
   const firstOpenKey = computed(() => tasks.value.find(t => t.status !== 'done')?.key)
 
-  const meetsGoLive = computed(() => shop.value.setup.menuItemCount > 0 && Boolean(shop.value.setup.openingHours))
-  const canGoLive = computed(() => isApproved.value && shop.value.status !== 'live' && meetsGoLive.value)
+  const isLive = computed(() => (overview.value ? overview.value.status === 'live' : shop.value.status === 'live'))
+  const canGoLive = computed(() => {
+    if (isLive.value) return false
+    if (overview.value) return overview.value.goLive.allowed
+    return isApproved.value && shop.value.setup.menuItemCount > 0 && Boolean(shop.value.setup.openingHours)
+  })
+  /** "Set your opening hours to go live." from the API's blockers. */
+  const blockersText = computed(() => {
+    const parts = (overview.value?.goLive.blockers ?? []).map(key => BLOCKERS[key] ?? 'finish set-up')
+    if (!parts.length) return ''
+    const text = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+    return `${text.charAt(0).toUpperCase()}${text.slice(1)} to go live.`
+  })
+
+  /** Shops page card and Overview bar: progress from GET /vendor/shops when the shop has it. */
+  const summary = computed(() => {
+    const api = shop.value.progress
+    if (!api) return { done: doneCount.value, total: totalCount.value, next: firstOpen.value?.nextText ?? '' }
+    const next = api.nextStep ? cards.value[STEP_CARDS[api.nextStep] ?? '']?.nextText ?? '' : ''
+    return { done: api.doneCount, total: api.stepCount, next }
+  })
 
   const reviewSteps = computed<TrackerStep[]>(() => [
     { title: 'Submitted', detail: formatSubmittedAt(account.value.submittedAt), state: 'done' },
@@ -164,5 +272,5 @@ export function useShopSetup(shopRef: MaybeRefOrGetter<VendorShop>) {
     { title: 'Approved', detail: 'Shop goes live', state: isApproved.value ? 'done' : 'upcoming' },
   ])
 
-  return { tasks, doneCount, totalCount, firstOpen, firstOpenKey, meetsGoLive, canGoLive, reviewSteps }
+  return { tasks, doneCount, totalCount, firstOpen, firstOpenKey, isLive, canGoLive, blockersText, summary, reviewSteps }
 }

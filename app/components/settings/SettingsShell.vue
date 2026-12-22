@@ -9,9 +9,9 @@ const TABS = [
   { label: 'Shop profile', to: '/settings/profile' },
   { label: 'Hours', to: '/settings/hours' },
   { label: 'Pickup & delivery', to: '/settings/delivery' },
-  { label: 'Order alerts', to: '/settings/alerts' },
+  // Order alerts (/settings/alerts) is hidden until its API is ready.
   { label: 'Payout', to: '/settings/payout' },
-  { label: 'Login', to: '/settings/login' },
+  { label: 'Password', to: '/settings/login' },
 ]
 
 const route = useRoute()

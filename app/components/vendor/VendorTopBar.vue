@@ -1,8 +1,8 @@
 <script setup lang="ts">
 const title = useVendorTitle()
 const route = useRoute()
-const { isApproved, setShopsOpen } = useVendorAccount()
-const { reviewTag, ordersStatus, shopsOpen, hasLiveShop } = useVendorNav()
+const { isApproved, selectedShop } = useVendorAccount()
+const { reviewTag, ordersStatus } = useVendorNav()
 
 /** A page can put one button in the top bar instead of the status, e.g. Shops → "+ Add a shop". */
 const action = computed(() => route.meta.topbarAction)
@@ -11,11 +11,6 @@ const parent = computed(() => route.meta.vendorParent)
 const titleTag = computed(() => route.meta.vendorTitleTag?.() ?? null)
 const showStatus = computed(() => route.meta.topbarStatus !== false)
 const note = computed(() => route.meta.topbarNote)
-
-const open = computed({
-  get: () => shopsOpen.value,
-  set: value => setShopsOpen(value),
-})
 </script>
 
 <!-- 76 high on desktop. Phones and tablets show the shop switcher here instead of the title. -->
@@ -78,25 +73,11 @@ const open = computed({
             <span class="md:hidden">{{ ordersStatus.short }}</span>
           </span>
 
-          <!-- On screen only until the API exists (see setShopsOpen). -->
-          <span
-            v-if="hasLiveShop"
-            class="flex items-center gap-2.5 rounded-full md:h-[42px] md:border md:border-line md:pl-4 md:pr-1.5"
-          >
-            <span
-              class="hidden size-2 rounded-full md:block"
-              :class="open ? 'bg-g-500' : 'bg-faint'"
-              aria-hidden="true"
-            />
-            <span
-              class="hidden text-[15px] font-semibold text-ink md:inline"
-              aria-hidden="true"
-            >{{ open ? 'Shop open' : 'Shop paused' }}</span>
-            <BaseSwitch
-              v-model="open"
-              label="Shop open"
-            />
-          </span>
+          <!-- One shop picked and live: pause or resume it (hidden for "All shops"). -->
+          <VendorShopOpenSwitch
+            v-if="selectedShop?.status === 'live'"
+            :shop="selectedShop"
+          />
         </template>
 
         <BaseTag

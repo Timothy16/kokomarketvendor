@@ -5,6 +5,7 @@ import type { ChoiceGroup, MenuItem } from '~/composables/useMenu'
 const props = defineProps<{ item: MenuItem }>()
 const shop = useSettingsShop()
 const { groupChoices } = useMenu(shop)
+const { rates, delivery } = useCommission(shop)
 const uid = useId()
 
 // ---------- Meal ----------
@@ -32,9 +33,9 @@ function toggle(group: ChoiceGroup, id: string, max: number) {
 }
 
 const mealTotal = computed(() => {
-  let total = deliveryPrice(props.item.price)
+  let total = delivery(props.item.price)
   for (const { group, choices } of groups.value) {
-    for (const id of picks.value[group.id] ?? []) total += deliveryPrice(choices.find(c => c.id === id)?.price ?? 0)
+    for (const id of picks.value[group.id] ?? []) total += delivery(choices.find(c => c.id === id)?.price ?? 0)
   }
   return total
 })
@@ -47,7 +48,7 @@ watch(() => props.item.packs, () => {
 }, { immediate: true, deep: true })
 const pack = computed(() => props.item.packs.find(p => p.id === packId.value) ?? null)
 
-const total = computed(() => (props.item.kind === 'meal' ? mealTotal.value : deliveryPrice(pack.value?.price ?? 0)))
+const total = computed(() => (props.item.kind === 'meal' ? mealTotal.value : delivery(pack.value?.price ?? 0)))
 </script>
 
 <template>
@@ -81,7 +82,7 @@ const total = computed(() => (props.item.kind === 'meal' ? mealTotal.value : del
     <!-- Meal: price and choices -->
     <template v-if="item.kind === 'meal'">
       <p class="mt-2 text-[20px] font-extrabold text-ink">
-        {{ formatPrice(deliveryPrice(item.price)) }}
+        {{ formatPrice(delivery(item.price)) }}
       </p>
       <fieldset
         v-for="{ group, info, choices } in groups"
@@ -121,7 +122,7 @@ const total = computed(() => (props.item.kind === 'meal' ? mealTotal.value : del
           <span
             v-if="choice.price"
             class="shrink-0 text-sm text-soft"
-          >+ {{ formatPrice(deliveryPrice(choice.price)) }}</span>
+          >+ {{ formatPrice(delivery(choice.price)) }}</span>
         </label>
       </fieldset>
     </template>
@@ -151,7 +152,7 @@ const total = computed(() => (props.item.kind === 'meal' ? mealTotal.value : del
         <span
           class="text-xs"
           :class="p.inStock ? (packId === p.id ? 'text-g-700' : 'text-soft') : 'text-faint'"
-        >{{ p.inStock ? formatPrice(deliveryPrice(p.price)) : 'Sold out' }}</span>
+        >{{ p.inStock ? formatPrice(delivery(p.price)) : 'Sold out' }}</span>
       </button>
     </div>
 
@@ -165,7 +166,7 @@ const total = computed(() => (props.item.kind === 'meal' ? mealTotal.value : del
       Total at delivery prices: {{ formatPrice(total) }}
     </p>
     <p class="mt-3 text-center text-sm text-soft">
-      Delivery prices shown. Pickup is 5% instead.
+      Delivery prices shown. Pickup is {{ rates.pickupPercent }}% instead.
     </p>
   </div>
 </template>

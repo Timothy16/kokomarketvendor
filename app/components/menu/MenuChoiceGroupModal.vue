@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChoiceGroup, ChoiceRule, MenuItem } from '~/composables/useMenu'
+import type { ChoiceGroup, ChoiceOption, ChoiceRule, MenuItem } from '~/composables/useMenu'
 
 /**
  * "Choice group": the question customers answer when they add a meal.
@@ -15,7 +15,40 @@ const emit = defineEmits<{ save: [group: ChoiceGroup], remove: [id: string] }>()
 const open = defineModel<boolean>('open', { default: false })
 
 const shop = useSettingsShop()
-const { categories, itemsIn } = useMenu(shop)
+const { sections: categories } = useMenuSections(shop)
+const { choicesIn } = useMenuItems(shop)
+
+/** The picked category's items, from GET /menu?sectionId. */
+const categoryItems = ref<ChoiceOption[]>([])
+const itemsStatus = ref<'idle' | 'loading' | 'error'>('idle')
+async function loadItems(sectionId: string, tickAll: boolean) {
+  categoryItems.value = []
+  if (!sectionId) return
+  itemsStatus.value = 'loading'
+  try {
+    const items = await choicesIn(sectionId)
+    if (draft.value.categoryId !== sectionId) return
+    categoryItems.value = items
+    // Offer everything in a newly picked category to start with.
+    if (tickAll) draft.value.itemIds = items.map(i => i.id)
+    itemsStatus.value = 'idle'
+  }
+  catch {
+    if (draft.value.categoryId === sectionId) itemsStatus.value = 'error'
+  }
+}
+
+/**
+ * The category's items, plus saved choices whose item was deleted or moved out of it.
+ * Those stay offered (shown as off) until the vendor unticks them.
+ */
+const listItems = computed<ChoiceOption[]>(() => {
+  if (itemsStatus.value !== 'idle' || draft.value.categoryId !== props.group?.categoryId) return categoryItems.value
+  const gone = (props.group.options ?? [])
+    .filter(o => props.group!.itemIds.includes(o.id) && !categoryItems.value.some(i => i.id === o.id))
+    .map(o => ({ ...o, available: false }))
+  return [...categoryItems.value, ...gone]
+})
 
 const blank = (): ChoiceGroup => ({ id: '', question: '', source: 'category', categoryId: '', itemIds: [], typed: [], rule: 'exactly-1' })
 const draft = ref<ChoiceGroup>(blank())
@@ -26,6 +59,8 @@ watch(open, (value) => {
   draft.value = props.group ? JSON.parse(JSON.stringify(props.group)) : blank()
   if (!draft.value.typed.length) draft.value.typed = [{ id: newId('choice'), name: '', price: 0 }]
   errors.value = { question: '', choices: '' }
+  itemsStatus.value = 'idle'
+  loadItems(draft.value.source === 'category' ? draft.value.categoryId : '', false)
 })
 
 // A meal can't offer its own category as choices.
@@ -36,11 +71,10 @@ const categoryName = computed({
     const c = categories.value.find(x => x.name === name)
     if (!c || c.id === draft.value.categoryId) return
     draft.value.categoryId = c.id
-    // Offer everything in the new category to start with.
-    draft.value.itemIds = itemsIn(c.id).map(i => i.id)
+    draft.value.itemIds = []
+    loadItems(c.id, true)
   },
 })
-const categoryItems = computed(() => itemsIn(draft.value.categoryId))
 
 const ruleLabel = computed({
   get: () => CHOICE_RULES.find(r => r.value === draft.value.rule)?.label ?? '',
@@ -63,14 +97,16 @@ function removeTyped(id: string) {
 }
 const setTypedPrice = (index: number, value: string) => {
   const t = draft.value.typed[index]
-  if (t) t.price = Math.max(0, Math.round(Number(value.replace(/[^\d.]/g, '')) || 0))
+  if (t) t.price = Math.max(0, Math.round((Number(value.replace(/[^\d.]/g, '')) || 0) * 100) / 100)
 }
 
 function onSave() {
   const d = draft.value
   errors.value.question = d.question.trim() ? '' : 'Write the question customers see, e.g. "Pick your soup".'
   if (d.source === 'category') {
-    errors.value.choices = !d.categoryId ? 'Pick a category.' : d.itemIds.length ? '' : 'Tick at least one item to offer.'
+    errors.value.choices = !d.categoryId
+      ? 'Pick a category.'
+      : itemsStatus.value !== 'idle' ? 'Wait for the items to load.' : d.itemIds.length ? '' : 'Tick at least one item to offer.'
   }
   else {
     errors.value.choices = d.typed.some(t => t.name.trim()) ? '' : 'Type at least one choice.'
@@ -82,8 +118,10 @@ function onSave() {
     id: d.id || newId('group'),
     question: d.question.trim(),
     // Keep only what the chosen source uses.
-    itemIds: d.source === 'category' ? d.itemIds.filter(id => categoryItems.value.some(i => i.id === id)) : [],
+    itemIds: d.source === 'category' ? d.itemIds.filter(id => listItems.value.some(i => i.id === id)) : [],
     categoryId: d.source === 'category' ? d.categoryId : '',
+    // Names and prices for the form and the preview.
+    options: d.source === 'category' ? listItems.value.map(i => ({ ...i })) : undefined,
     typed: d.source === 'typed' ? d.typed.filter(t => t.name.trim()).map(t => ({ ...t, name: t.name.trim() })) : [],
   })
   open.value = false
@@ -177,7 +215,7 @@ const fieldClass = 'block h-12 w-full min-w-0 rounded-input border border-field 
         aria-labelledby="group-offer-label"
       >
         <li
-          v-for="i in categoryItems"
+          v-for="i in listItems"
           :key="i.id"
           class="border-b border-line last:border-0"
         >
@@ -195,25 +233,51 @@ const fieldClass = 'block h-12 w-full min-w-0 rounded-input border border-field 
               />
             </span>
             <MenuThumb
-              :src="i.photos[0]"
+              :src="i.photo"
               :kind="i.kind"
               class="size-10 rounded-full"
+              :class="{ 'opacity-50': !i.available }"
             />
             <span
               class="min-w-0 flex-1 text-[15px] font-semibold"
-              :class="isAvailable(i) ? 'text-ink' : 'text-faint'"
+              :class="i.available ? 'text-ink' : 'text-faint'"
             >
               {{ i.name }}
               <span
-                v-if="!isAvailable(i)"
+                v-if="!i.available"
                 class="text-xs font-normal"
-              >· switched off</span>
+              >· off or sold out</span>
             </span>
             <span class="shrink-0 text-sm text-soft">{{ formatPrice(i.price) }}</span>
           </label>
         </li>
         <li
-          v-if="!categoryItems.length"
+          v-if="itemsStatus === 'loading'"
+          class="flex flex-col gap-2 py-3"
+          aria-busy="true"
+        >
+          <span
+            v-for="n in 3"
+            :key="n"
+            class="block h-5 animate-pulse rounded-full bg-chip"
+          />
+        </li>
+        <li
+          v-else-if="itemsStatus === 'error'"
+          class="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 text-sm text-soft"
+          role="alert"
+        >
+          We couldn't load the items in {{ categoryName }}.
+          <button
+            type="button"
+            class="rounded-sm font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+            @click="loadItems(draft.categoryId, false)"
+          >
+            Try again
+          </button>
+        </li>
+        <li
+          v-else-if="!listItems.length"
           class="py-3 text-sm text-soft"
         >
           No items in {{ categoryName }} yet.

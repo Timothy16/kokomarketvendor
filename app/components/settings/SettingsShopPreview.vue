@@ -9,6 +9,8 @@ const props = defineProps<{
   logoUrl: string
   prepMinutes: number
   pickupOn: boolean
+  /** "KSh 100", or "Off" when the shop doesn't deliver. */
+  deliveryFee: string
 }>()
 
 const line = computed(() => [
@@ -50,7 +52,7 @@ const time = computed(() => `${props.prepMinutes + 20}–${props.prepMinutes + 3
           Delivery
         </dt>
         <dd class="mt-0.5 whitespace-nowrap text-[15px] font-bold text-ink sm:text-[17px] xl:text-base">
-          {{ formatKsh(DELIVERY_FEE) }}
+          {{ deliveryFee }}
         </dd>
       </div>
       <div class="px-2 py-3">

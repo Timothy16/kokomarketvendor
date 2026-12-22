@@ -1,35 +1,49 @@
 <script setup lang="ts">
-import type { ImageUpload, MapPoint, PayoutAccountDraft } from '~/composables/useRegistration'
+import type { ImageUpload, PayoutAccountDraft, PayoutFrequency } from '~/composables/useRegistration'
 import type { ShopPayout, VendorShop } from '~/composables/useVendorAccount'
+import type { CreateShopBody, ShopImageType, ShopPin } from '#shared/types/vendor-api'
 
-/** "Add a shop" (new location under the brand) or "Edit shop" for an existing one. */
+/**
+ * "Add a shop" (POST /vendor/shops; the new shop goes to review) or "Edit shop".
+ * TODO: editing still only changes this visit's data until the edit-shop API is built.
+ */
 const props = withDefaults(defineProps<{ shop?: VendorShop | null }>(), { shop: null })
-const emit = defineEmits<{ saved: [id: string, added: boolean] }>()
+const emit = defineEmits<{ saved: [name: string, added: boolean] }>()
 const open = defineModel<boolean>('open', { default: false })
 
-const { account, firstShop, addShop, updateShop } = useVendorAccount()
+const { account, shops, updateShop } = useVendorAccount()
+const { options } = useOnboarding()
+const { currencies, kesMethods, frequencies } = usePayoutChoices(() => options.data.value)
+const { uploadImage, create } = useNewShop()
+const session = useVendorSession()
 
 const isEdit = computed(() => Boolean(props.shop))
-/** The first shop has no "same as" option: it is the account the others copy. */
-const isFirst = computed(() => props.shop?.id === firstShop.value.id)
-const frequencyLabel = (shop: VendorShop) => PAYOUT_FREQUENCIES.find(f => f.value === shop.payout.frequency)?.title ?? ''
+const areas = computed(() => (options.data.value?.areas ?? []).map(a => a.name))
+/** Shops whose payout account a new shop can reuse. */
+const reusable = computed(() => shops.value.filter(s => s.canReusePayout && s.apiId && s.id !== props.shop?.id))
+const frequencyLabel = (payout: ShopPayout) => PAYOUT_FREQUENCIES.find(f => f.value === payout.frequency)?.title ?? payout.frequency
 
 interface Form {
   name: string
   nameEdited: boolean
   area: string
   landmark: string
-  location: MapPoint | null
-  locationMoved: boolean
+  pin: ShopPin | null
   phone: string
   logo: ImageUpload | null
   cover: ImageUpload | null
-  payoutChoice: 'same' | 'different'
+  /** A shop's apiId ("Same as") or 'new'. */
+  payoutChoice: string
   account: PayoutAccountDraft
+  frequency: PayoutFrequency
 }
 
 const form = ref<Form>(blankForm())
+const fileIds = ref<Partial<Record<ShopImageType, string>>>({})
+const uploading = ref(0)
 const errors = ref<Record<string, string>>({})
+const saveError = ref('')
+const saveErrorRef = ref<HTMLElement | null>(null)
 const submitted = ref(false)
 const pending = ref(false)
 
@@ -39,51 +53,40 @@ function blankForm(): Form {
     nameEdited: false,
     area: '',
     landmark: '',
-    location: null,
-    locationMoved: false,
+    pin: null,
     phone: '',
     logo: null,
     cover: null,
-    payoutChoice: 'same',
+    payoutChoice: reusable.value[0]?.apiId ?? 'new',
     account: emptyPayoutAccount(),
+    frequency: 'instant',
   }
 }
 
 const asUpload = (url: string): ImageUpload | null => (url ? { fileName: '', previewUrl: url } : null)
-const samePayout = (a: ShopPayout, b: ShopPayout) => a.method === b.method && a.account === b.account && a.currency === b.currency
-
-// The map is heavy to start; wait until the panel has slid in so the motion stays smooth.
-const mapReady = ref(false)
-let mapTimer: ReturnType<typeof setTimeout> | undefined
-watch(open, (value) => {
-  clearTimeout(mapTimer)
-  if (value) mapTimer = setTimeout(() => (mapReady.value = true), 650)
-  else mapReady.value = false
-})
-onBeforeUnmount(() => clearTimeout(mapTimer))
 
 // Fresh form each time the panel opens.
 watch(open, (value) => {
   if (!value) return
   errors.value = {}
+  saveError.value = ''
   submitted.value = false
+  fileIds.value = {}
   const shop = props.shop
-  if (!shop) {
-    form.value = blankForm()
-    return
-  }
-  form.value = {
-    ...blankForm(),
-    name: shop.name,
-    nameEdited: true,
-    area: shop.area,
-    landmark: shop.landmark,
-    phone: shop.phone,
-    logo: asUpload(shop.logoUrl),
-    cover: asUpload(shop.coverUrl),
-    payoutChoice: !isFirst.value && samePayout(shop.payout, firstShop.value.payout) ? 'same' : 'different',
-    account: { ...emptyPayoutAccount(), currency: shop.payout.currency },
-  }
+  form.value = shop
+    ? {
+        ...blankForm(),
+        name: shop.name,
+        nameEdited: true,
+        area: shop.area,
+        landmark: shop.landmark,
+        phone: shop.phone,
+        logo: asUpload(shop.logoUrl),
+        cover: asUpload(shop.coverUrl),
+        payoutChoice: 'new',
+        account: { ...emptyPayoutAccount(), currency: shop.payout.currency },
+      }
+    : blankForm()
 })
 
 // Suggest "Brand + Area" for new shops until the vendor types their own name.
@@ -91,22 +94,17 @@ watch(() => form.value.area, (area) => {
   if (!isEdit.value && !form.value.nameEdited) form.value.name = [account.value.brandName, area].filter(Boolean).join(' ')
 })
 
-/** The payout the shop will have, or null when a new account is needed but not set. */
-const resultingPayout = computed<ShopPayout | null>(() => {
-  const first = firstShop.value
-  if (form.value.payoutChoice === 'same' && !isFirst.value) return { ...first.payout }
-  const payTo = describePayTo(form.value.account, account.value.ownerName)
-  if (payTo) {
-    return {
-      method: payTo.method,
-      account: payTo.account,
-      currency: form.value.account.currency,
-      frequency: props.shop?.payout.frequency ?? first.payout.frequency,
-    }
-  }
-  // Editing without picking a new account keeps the current one.
-  return props.shop ? { ...props.shop.payout } : null
-})
+const newAccount = computed(() => describePayTo(form.value.account, account.value.ownerName))
+
+/** New shops upload the logo and cover straight away; their ids are sent with the shop. */
+async function uploadPhoto(kind: 'logo' | 'cover', file: File) {
+  const type: ShopImageType = kind === 'logo' ? 'shop_logo' : 'shop_cover'
+  uploading.value++
+  const result = await uploadImage(type, file)
+  uploading.value--
+  if (!result.ok) return result.message
+  fileIds.value[type] = result.fileId
+}
 
 function validate() {
   const f = form.value
@@ -116,7 +114,9 @@ function validate() {
   if (!f.landmark.trim()) e.landmark = 'Add a landmark so riders can find you.'
   if (!f.phone.trim()) e.phone = 'Enter the shop\'s phone number.'
   else if (!isKenyanMobile(f.phone)) e.phone = 'Enter a Kenyan mobile number, like 733 551 902.'
-  if (!resultingPayout.value) e.payTo = 'Add the account we should pay this shop into.'
+  if (uploading.value) e.photos = 'Wait for the photos to finish uploading.'
+  // Editing without a new account keeps the current one.
+  if (f.payoutChoice === 'new' && !newAccount.value && !isEdit.value) e.payTo = 'Add the account we should pay this shop into.'
   return e
 }
 
@@ -132,7 +132,9 @@ function onEnter(event: KeyboardEvent) {
 }
 
 async function onSave() {
+  if (pending.value) return
   submitted.value = true
+  saveError.value = ''
   errors.value = validate()
   const first = Object.keys(errors.value)[0]
   if (first) {
@@ -141,30 +143,58 @@ async function onSave() {
   }
   pending.value = true
   try {
-    await new Promise(resolve => setTimeout(resolve, 600))
-    const f = form.value
-    const details = {
-      name: f.name.trim(),
-      area: f.area,
-      landmark: f.landmark.trim(),
-      phone: f.phone,
-      // TODO: upload the images and keep the returned URLs.
-      logoUrl: f.logo?.previewUrl ?? '',
-      coverUrl: f.cover?.previewUrl ?? '',
-      payout: resultingPayout.value!,
-    }
-    if (props.shop) {
-      updateShop(props.shop.id, details)
-      emit('saved', props.shop.id, false)
-    }
-    else {
-      emit('saved', addShop(details), true)
-    }
+    if (props.shop) saveEdit(props.shop)
+    else if (!(await saveNew())) return
     open.value = false
   }
   finally {
     pending.value = false
   }
+}
+
+async function saveNew() {
+  const f = form.value
+  const body: CreateShopBody = {
+    name: f.name.trim(),
+    areaName: f.area,
+    landmark: f.landmark.trim(),
+    phone: kenyanMobileE164(f.phone),
+    ...(f.pin ? { pin: f.pin } : {}),
+    fileIds: Object.values(fileIds.value),
+    payout: f.payoutChoice === 'new'
+      ? { account: toPayoutBody(f.account, f.frequency) }
+      : { sameAsShopId: f.payoutChoice },
+  }
+  const result = await create(body)
+  if (!result.ok) {
+    saveError.value = result.message
+    nextTick(() => saveErrorRef.value?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+    return false
+  }
+  await session.load(true)
+  emit('saved', body.name, true)
+  return true
+}
+
+function saveEdit(shop: VendorShop) {
+  const f = form.value
+  const same = shops.value.find(s => s.apiId === f.payoutChoice)
+  const payTo = newAccount.value
+  const payout: ShopPayout = same
+    ? { ...same.payout }
+    : payTo
+      ? { method: payTo.method, account: payTo.account, currency: f.account.currency, frequency: shop.payout.frequency }
+      : shop.payout
+  updateShop(shop.id, {
+    name: f.name.trim(),
+    area: f.area,
+    landmark: f.landmark.trim(),
+    phone: f.phone,
+    logoUrl: f.logo?.previewUrl ?? '',
+    coverUrl: f.cover?.previewUrl ?? '',
+    payout,
+  })
+  emit('saved', f.name.trim(), false)
 }
 </script>
 
@@ -191,32 +221,19 @@ async function onSave() {
           id="shop-form-area"
           v-model="form.area"
           label="Area"
-          placeholder="Choose the area"
-          :options="NAIROBI_AREAS"
+          :placeholder="options.data.value ? 'Choose the area' : 'Loading areas…'"
+          :options="areas"
           :error="errors.area"
         />
       </div>
 
-      <BaseInput
+      <ShopsLandmarkField
         id="shop-form-landmark"
         v-model="form.landmark"
-        label="Landmark"
-        autocomplete="off"
-        placeholder="e.g. Next to Lavington Mall, James Gichuru Rd"
+        v-model:pin="form.pin"
+        label="Landmark customers and riders know"
+        placeholder="e.g. Lavington Mall, James Gichuru Rd"
         :error="errors.landmark"
-      />
-
-      <RegisterShopMap
-        v-if="mapReady"
-        v-model:location="form.location"
-        v-model:moved="form.locationMoved"
-        :area="form.area"
-        :landmark="form.landmark"
-      />
-      <div
-        v-else
-        class="h-40 rounded-input border border-line bg-chip sm:h-[146px]"
-        aria-hidden="true"
       />
 
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -227,16 +244,27 @@ async function onSave() {
           placeholder="733 551 902"
           :error="errors.phone"
         />
-        <RegisterShopPhotos
-          id="shop-form-photos"
-          v-model:logo="form.logo"
-          v-model:cover="form.cover"
-          label="Logo and cover"
-        />
+        <div>
+          <RegisterShopPhotos
+            id="shop-form-photos"
+            v-model:logo="form.logo"
+            v-model:cover="form.cover"
+            label="Logo and cover"
+            :types="['image/jpeg', 'image/png']"
+            :max-bytes="MAX_DOCUMENT_BYTES"
+            :upload="isEdit ? undefined : uploadPhoto"
+          />
+          <p
+            v-if="errors.photos"
+            class="mt-1.5 text-caption text-danger"
+          >
+            {{ errors.photos }}
+          </p>
+        </div>
       </div>
 
       <fieldset
-        v-if="!isFirst"
+        v-if="reusable.length"
         class="mt-1"
       >
         <legend class="mb-[7px] text-label leading-[normal] text-ink">
@@ -244,31 +272,31 @@ async function onSave() {
         </legend>
         <div class="flex flex-col gap-3">
           <RegisterRadioCard
+            v-for="other in reusable"
+            :key="other.id"
             v-model="form.payoutChoice"
             name="shop-form-payout"
-            value="same"
+            :value="other.apiId!"
             class="py-3.5"
           >
             <span class="min-w-0 flex-1">
-              <span class="block text-[15px] font-bold leading-[1.3] text-ink">Same as {{ firstShop.name }}</span>
+              <span class="block text-[15px] font-bold leading-[1.3] text-ink">Same as {{ other.name }}</span>
               <span class="mt-0.5 block text-caption text-soft">
-                {{ payoutAccountLabel(firstShop.payout) }} · {{ firstShop.payout.currency }} · {{ frequencyLabel(firstShop) }}
+                {{ payoutAccountLabel(other.payout) }} · {{ other.payout.currency }} · {{ frequencyLabel(other.payout) }}
               </span>
             </span>
           </RegisterRadioCard>
           <RegisterRadioCard
             v-model="form.payoutChoice"
             name="shop-form-payout"
-            value="different"
+            value="new"
             class="py-3.5"
           >
             <span class="min-w-0 flex-1">
               <span class="block text-[15px] font-bold leading-[1.3] text-ink">A different account</span>
               <span class="mt-0.5 block text-caption text-soft">
-                <template v-if="shop && !samePayout(shop.payout, firstShop.payout)">
-                  Now: {{ payoutAccountLabel(shop.payout) }} · {{ shop.payout.currency }}
-                </template>
-                <template v-else>M-Pesa or bank, in KES or NGN</template>
+                <template v-if="shop">Now: {{ payoutAccountLabel(shop.payout) }} · {{ shop.payout.currency }}</template>
+                <template v-else>M-Pesa or a bank account</template>
               </span>
             </span>
           </RegisterRadioCard>
@@ -276,8 +304,8 @@ async function onSave() {
       </fieldset>
 
       <div
-        v-if="isFirst || form.payoutChoice === 'different'"
-        class="rounded-card border border-line p-4"
+        v-if="form.payoutChoice === 'new'"
+        class="flex flex-col gap-5 rounded-card border border-line p-4"
       >
         <RegisterPayoutAccount
           id="shop-form-account"
@@ -285,8 +313,26 @@ async function onSave() {
           narrow
           :owner-name="account.ownerName"
           :error="errors.payTo"
+          :currencies="currencies"
+          :kes-methods="kesMethods"
+        />
+        <RegisterPayoutFrequency
+          v-if="!isEdit"
+          v-model="form.frequency"
+          name="shop-form-frequency"
+          :options="frequencies"
+          narrow
         />
       </div>
+
+      <p
+        v-if="saveError"
+        ref="saveErrorRef"
+        class="rounded-input bg-danger-bg px-4 py-3 text-sm text-danger"
+        role="alert"
+      >
+        {{ saveError }}
+      </p>
 
       <BaseNote v-if="!isEdit">
         The new shop starts with an empty menu. We review new shops before they go live.
