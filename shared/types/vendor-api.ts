@@ -440,3 +440,110 @@ export interface CreateShopBody {
   fileIds: string[]
   payout: { sameAsShopId: string } | { account: SubmitPayout }
 }
+
+/** Today's figures for one shop, or for all shops together. */
+export interface TodayFigures {
+  orders: { total: number, delivery: number, pickup: number, sameDayLastWeek: number }
+  acceptance: { averageSeconds: number | null, acceptedOrders: number, limitSeconds: number }
+}
+interface TodaySales { currency: { code: string, minorUnits: number }, amount: string, completedOrders: number }
+
+/** GET /vendor/shops/{shopId}/orders/today (and one row of GET /vendor/orders/today). */
+export interface ShopToday extends TodayFigures {
+  shopId: string
+  name: string
+  currency: { code: string, minorUnits: number }
+  dayStartedAt: string
+  sales: { amount: string, completedOrders: number }
+}
+
+/** GET /vendor/orders/today: a row per shop and the All shops totals (sales per currency). */
+export interface AllShopsToday {
+  shops: ShopToday[]
+  allShops: TodayFigures & { sales: TodaySales[] }
+}
+
+// ---------- Orders ----------
+
+/** "with_rider" orders sit in the Ready column; history has "done" and "cancelled". */
+export type OrderState = 'new' | 'preparing' | 'ready' | 'with_rider' | 'done' | 'cancelled'
+/** Buttons the order may show, e.g. "accept", "decline", "ready", "collect". */
+export type OrderAction = string
+/** An option as the list sends it (a name, or the full option). */
+export type OrderListOption = string | { group?: string, name: string, price?: string }
+
+/** One order on the live board or in history. Amounts are the shop's own prices. */
+export interface OrderSummary {
+  id: string
+  code: string
+  type: 'delivery' | 'pickup'
+  state: OrderState
+  actions: OrderAction[]
+  placedAt: string
+  acceptBy: string | null
+  readyBy: string | null
+  readyAt: string | null
+  handedOverAt: string | null
+  /** "Testorder01 F." */
+  customer: string
+  area: string | null
+  /** The rider's name. */
+  rider: string | null
+  items: { quantity: number, name: string, size: string | null, options: OrderListOption[] }[]
+  amount: string
+  /** Cancelled orders: "shop_declined", "shop_no_answer", "customer_cancelled"… */
+  closeReason: string | null
+  /** Declined orders: "item_sold_out", "too_busy"… */
+  declineReason: string | null
+  /** All-shops lists (GET /vendor/orders…) only: whose order it is. */
+  shopId?: string
+  shopName?: string
+}
+
+/** GET /vendor/shops/{shopId}/orders (live board), or GET /vendor/orders for all shops. */
+export interface OrdersBoard {
+  counts: { new: number, preparing: number, ready: number, doneToday: number }
+  columns: { new: OrderSummary[], preparing: OrderSummary[], ready: OrderSummary[], doneToday: OrderSummary[] }
+  serverTime: string
+}
+
+/** GET /vendor/shops/{shopId}/orders/history, or GET /vendor/orders/history for all shops. */
+export interface OrdersHistoryPage {
+  orders: OrderSummary[]
+  nextCursor: string | null
+  serverTime: string
+}
+
+/** GET /vendor/shops/{shopId}/orders/{orderId}. */
+export interface OrderDetails {
+  id: string
+  code: string
+  type: 'delivery' | 'pickup'
+  state: OrderState
+  actions: OrderAction[]
+  closeReason: string | null
+  declineReason: string | null
+  placedAt: string
+  acceptBy: string | null
+  readyBy: string | null
+  readyAt: string | null
+  handedOverAt: string | null
+  readyTime: { suggestedMinutes: number, choices: number[] } | null
+  customer: { name: string, phone: string | null }
+  area: string | null
+  rider: string | { name: string, phone?: string | null } | null
+  items: {
+    id: string
+    name: string
+    size: string | null
+    quantity: number
+    originalQuantity: number
+    options: { group: string, name: string, price: string }[]
+    note: string | null
+    total: string
+  }[]
+  money: { currency: { code: string, minorUnits: number }, items: string, packaging: string, youReceive: string, status: string }
+  timeline: { type: string, at: string, by: string | null, note: string | null }[]
+  pickupCodeLockedUntil: string | null
+  serverTime: string
+}

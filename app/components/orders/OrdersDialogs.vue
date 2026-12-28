@@ -1,56 +1,97 @@
 <script setup lang="ts">
-import type { Order } from '~/composables/useOrders'
+import type { OrdersBoard } from '#shared/types/vendor-api'
+import type { OrderRef } from '~/composables/useOrderDialogs'
 
 /**
- * All order pop-ups and the order panel, mounted once in the vendor layout.
- * A new order opens "New order" by itself on any page, with a chime (once the vendor has tapped the page,
- * as browsers require for sound).
+ * The order panel and the "New order" pop-up, mounted once in the vendor layout.
+ * Every 15 seconds it checks how many orders wait for an answer (the menu badge): the selected live
+ * shop's, or every shop's with All shops. An order not seen before pops up with a chime (once the
+ * vendor has tapped the page, as browsers require for sound).
  */
-const { find, orders, scheduleSampleArrival } = useOrders()
-const { panelId, incomingId, declineId, changeId, swap, deliveredId } = useOrderDialogs()
-const { isApproved, shops } = useVendorAccount()
+const api = useApi()
+const { panel: panelOrder, incoming: incomingOrder } = useOrderDialogs()
+const { count, seen, arrival, notice } = useNewOrders()
+const { isApproved, selectedShop, shops } = useVendorAccount()
+const scope = useOrdersScope()
 
 /** Keeps the last order while a dialog animates closed. */
-function remembered(id: Ref<string | null>) {
-  const last = ref<Order | null>(null)
-  watch(id, (value) => {
-    if (value) last.value = find(value) ?? null
-  }, { immediate: true })
+function remembered(order: Ref<OrderRef | null>) {
+  const last = ref<OrderRef | null>(order.value)
+  watch(order, (value) => {
+    if (value) last.value = value
+  })
   const open = computed({
-    get: () => Boolean(id.value),
+    get: () => Boolean(order.value),
     set: (value: boolean) => {
-      if (!value) id.value = null
+      if (!value) order.value = null
     },
   })
   return { last, open }
 }
+const panel = remembered(panelOrder)
+const incoming = remembered(incomingOrder)
 
-const panel = remembered(panelId)
-const incoming = remembered(incomingId)
-const declining = remembered(declineId)
-const changing = remembered(changeId)
-const delivering = remembered(deliveredId)
-
-const swapOrderId = computed({
-  get: () => swap.value?.orderId ?? null,
-  set: (value: string | null) => {
-    if (!value) swap.value = null
-  },
-})
-const swapping = remembered(swapOrderId)
-const swapLineId = ref<string | null>(null)
-watch(swap, (value) => {
-  if (value) swapLineId.value = value.lineId
-})
-
-// Decline from the New order pop-up: open Decline once the pop-up has closed.
-function declineFromIncoming(id: string) {
-  setTimeout(() => (declineId.value = id), 320)
+// "View order": open it on the live board.
+async function viewOrder(order: OrderRef) {
+  await navigateTo('/orders')
+  setTimeout(() => (panelOrder.value = order), 320)
 }
 
-// ---------- New orders: pop up by themselves, with a chime ----------
-/** Orders already on screen when the app loaded don't pop up; ones that arrive later do. */
-const seen = useState<string[]>('orders-seen', () => orders.value.filter(o => o.status === 'new').map(o => o.id))
+// ---------- New orders ----------
+/** Whose new orders to watch: the selected live shop, or every shop (with All shops, once one is live). */
+const watched = computed(() => {
+  const s = scope.value
+  if (!isApproved.value || !s.path) return null
+  const live = s.all ? shops.value.some(shop => shop.status === 'live') : selectedShop.value?.status === 'live'
+  return live ? s : null
+})
+const watchedKey = computed(() => watched.value?.key ?? '')
+let lastCount: number | null = null
+let checking = false
+
+async function check() {
+  const s = watched.value
+  if (!s || checking) return
+  checking = true
+  try {
+    // All shops: there's no count endpoint yet, so read the board's New column each time.
+    if (s.all) {
+      const board = await api<OrdersBoard>(s.path, { query: { type: 'all' } })
+      if (s.key !== watchedKey.value) return
+      count.value = board.counts.new
+      notice(s, board.columns.new)
+      return
+    }
+    const { new: n } = await api<{ new: number }>(`${s.path}/new-count`)
+    if (s.key !== watchedKey.value) return
+    count.value = n
+    // First look at this shop: note what's there. Later: look again when the number goes up.
+    const firstLook = !(s.key in seen.value)
+    if ((firstLook && n > 0) || (!firstLook && n > (lastCount ?? 0))) {
+      const board = await api<OrdersBoard>(s.path, { query: { type: 'all' } })
+      if (s.key === watchedKey.value) notice(s, board.columns.new)
+    }
+    else if (firstLook) notice(s, [])
+    lastCount = n
+  }
+  catch {
+    // Try again on the next check.
+  }
+  finally {
+    checking = false
+  }
+}
+
+// A different shop (or All shops): close its orders and start again.
+watch([() => scope.value.key, watchedKey], () => {
+  panelOrder.value = null
+  incomingOrder.value = null
+  count.value = null
+  lastCount = null
+  check()
+})
+
+usePoll(check, NEW_COUNT_POLL_MS)
 
 let audio: AudioContext | null = null
 function unlockAudio() {
@@ -80,20 +121,16 @@ function chime() {
   }
 }
 
-const liveShop = computed(() => shops.value.some(s => s.status === 'live'))
+watch(arrival, (value) => {
+  if (!value || value.key !== watchedKey.value) return
+  chime()
+  if (!incomingOrder.value) incomingOrder.value = value.order
+})
 
 onMounted(() => {
   window.addEventListener('pointerdown', unlockAudio, { once: true })
   window.addEventListener('keydown', unlockAudio, { once: true })
-  if (isApproved.value && liveShop.value) scheduleSampleArrival()
-
-  watch(() => orders.value.filter(o => o.status === 'new').map(o => o.id), (ids) => {
-    const fresh = ids.filter(id => !seen.value.includes(id))
-    if (!fresh.length || !isApproved.value) return
-    seen.value = [...seen.value, ...fresh]
-    chime()
-    if (!incomingId.value) incomingId.value = fresh[0]!
-  })
+  check()
 })
 </script>
 
@@ -106,24 +143,7 @@ onMounted(() => {
     <OrdersNewModal
       v-model:open="incoming.open.value"
       :order="incoming.last.value"
-      @decline="declineFromIncoming"
-    />
-    <OrdersDeclineModal
-      v-model:open="declining.open.value"
-      :order="declining.last.value"
-    />
-    <OrdersChangeModal
-      v-model:open="changing.open.value"
-      :order="changing.last.value"
-    />
-    <OrdersSwapModal
-      v-model:open="swapping.open.value"
-      :order="swapping.last.value"
-      :line-id="swapLineId"
-    />
-    <OrdersDeliveredModal
-      v-model:open="delivering.open.value"
-      :order="delivering.last.value"
+      @view="viewOrder"
     />
   </div>
 </template>

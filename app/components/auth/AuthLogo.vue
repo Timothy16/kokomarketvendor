@@ -1,37 +1,17 @@
 <script setup lang="ts">
-const props = withDefaults(defineProps<{ tone?: 'dark' | 'light' }>(), { tone: 'dark' })
-
-// On white (vendor app) the design uses a light tile with a green mark. Until that file
-// is added to public/images/demo, fall back to the dark tile with the white mark.
-const { failed, imageRef, onError } = useImageFallback('/images/demo/logo-mark-green.png')
-const lightTile = computed(() => props.tone === 'light' && !failed.value)
+withDefaults(defineProps<{ tone?: 'dark' | 'light' }>(), { tone: 'dark' })
 </script>
 
 <template>
   <div class="flex items-center gap-2.5">
-    <span
-      class="grid size-10 shrink-0 place-items-center rounded-input"
-      :class="lightTile ? 'bg-g-50' : 'bg-g-700'"
-    >
-      <NuxtImg
-        v-if="lightTile"
-        ref="imageRef"
-        src="/images/demo/logo-mark-green.png"
-        alt=""
-        width="22"
-        height="22"
-        class="size-[22px]"
-        @error="onError"
-      />
-      <NuxtImg
-        v-else
-        src="/images/logo-mark.png"
-        alt=""
-        width="22"
-        height="22"
-        class="size-[22px]"
-      />
-    </span>
+    <!-- The logo is its own green tile (cropped from /images/vendor-logo.png). -->
+    <NuxtImg
+      src="/images/vendor-logo-mark.png"
+      alt=""
+      width="40"
+      height="40"
+      class="size-10 shrink-0 rounded-input"
+    />
     <span class="flex flex-col pt-px">
       <span
         class="text-[19px] font-extrabold leading-[19px] tracking-[-0.03em]"

@@ -12,7 +12,7 @@ withDefaults(defineProps<{ label: string, value: string, note?: string, noteTone
       <span class="shrink-0 text-soft"><slot name="icon" /></span>
       <span class="truncate">{{ label }}</span>
     </p>
-    <p class="mt-2.5 truncate text-[24px] font-extrabold leading-[1.15] tracking-[-0.035em] text-ink sm:text-kpi sm:leading-[1.15]">
+    <p class="mt-2.5 break-words text-[24px] font-extrabold leading-[1.15] tracking-[-0.035em] text-ink sm:text-kpi sm:leading-[1.15]">
       {{ value }}
     </p>
     <slot />

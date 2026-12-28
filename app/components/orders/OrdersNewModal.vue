@@ -1,50 +1,39 @@
 <script setup lang="ts">
-import type { Order } from '~/composables/useOrders'
+import type { OrderRef } from '~/composables/useOrderDialogs'
 
 /**
- * "New order": countdown to accept, items, ready-in time and the rider switch.
+ * "New order": countdown to accept, items and money. Accept and Decline aren't connected yet
+ * ("Coming soon"); View order opens it on the live board.
  * Phones: full-screen sheet with the buttons pinned. Wider screens: a centred pop-up.
  */
-const props = defineProps<{ order: Order | null }>()
+const props = defineProps<{ order: OrderRef | null }>()
 const open = defineModel<boolean>('open', { default: false })
-const emit = defineEmits<{ decline: [id: string] }>()
+const emit = defineEmits<{ view: [order: OrderRef] }>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const titleId = useId()
 const { visible, onCancel } = useDialogTransition(dialog, open)
 const now = useOrdersNow()
-const { accept } = useOrders()
+const { details: o, loading, error, refresh } = useOrderDetails(toRef(props, 'order'), open)
 
-const readyIn = ref<number>(20)
-const withRider = ref(true)
-watch(() => [open.value, props.order?.id], () => {
-  if (open.value && props.order) {
-    readyIn.value = suggestedReady(props.order)
-    withRider.value = true
-  }
-}, { immediate: true })
+/** Still waiting for an answer (it may have been answered elsewhere since it arrived). */
+const waiting = computed(() => o.value?.state === 'new')
+const left = computed(() => acceptLeft(o.value?.acceptBy ?? null, now.value))
 
-const o = computed(() => props.order)
-const left = computed(() => (o.value ? acceptLeft(o.value, now.value) : { ms: 0, label: '0:00' }))
-
-// Countdown ring (SVG attributes, so no runtime class names).
+// Countdown ring (SVG attributes, so no runtime class names): time left of the whole accept window.
 const R = 44
 const CIRC = 2 * Math.PI * R
-const dash = computed(() => CIRC * Math.min(1, left.value.ms / ACCEPT_WINDOW_MS))
+const dash = computed(() => {
+  const x = o.value
+  const windowMs = x?.acceptBy ? new Date(x.acceptBy).getTime() - new Date(x.placedAt).getTime() : 0
+  return windowMs > 0 ? CIRC * Math.min(1, left.value.ms / windowMs) : 0
+})
 
-const lines = computed(() => o.value?.lines.filter(l => l.qty > 0) ?? [])
-const riderBy = computed(() => orderClock(new Date(now.value + readyIn.value * 60_000).toISOString()))
-
-function onAccept() {
-  if (!o.value) return
-  accept(o.value.id, readyIn.value, withRider.value)
+function onView() {
+  if (!props.order) return
+  const order = props.order
   open.value = false
-}
-function onDecline() {
-  if (!o.value) return
-  const id = o.value.id
-  open.value = false
-  emit('decline', id)
+  emit('view', order)
 }
 </script>
 
@@ -65,7 +54,7 @@ function onDecline() {
 
     <div class="pointer-events-none absolute inset-0 flex items-end justify-center sm:items-center sm:p-6">
       <div
-        v-if="o"
+        v-if="order"
         class="pointer-events-auto flex h-full w-full flex-col overflow-hidden bg-surface transition-[transform,opacity] will-change-transform sm:h-auto sm:max-h-[94dvh] sm:max-w-[860px] sm:rounded-modal"
         :class="visible
           ? 'translate-y-0 opacity-100 duration-700 ease-out-expo sm:scale-100'
@@ -73,7 +62,10 @@ function onDecline() {
       >
         <!-- Dark header: countdown, amount, where -->
         <header class="relative flex items-center gap-4 bg-g-900 px-5 pb-5 pt-[max(20px,env(safe-area-inset-top))] text-white sm:gap-6 sm:px-9 sm:py-8">
-          <div class="relative size-[84px] shrink-0 sm:size-[120px]">
+          <div
+            v-if="o && waiting"
+            class="relative size-[84px] shrink-0 sm:size-[120px]"
+          >
             <svg
               viewBox="0 0 100 100"
               class="size-full -rotate-90"
@@ -107,30 +99,36 @@ function onDecline() {
               <span class="mt-1 text-[11px] text-muted-dark sm:text-xs">to accept</span>
             </p>
           </div>
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 flex-1 pr-9 sm:pr-10">
             <p class="text-overline uppercase text-g-300">
-              New order · {{ o.id }}
+              {{ !o || waiting ? 'New order' : orderOutcome(o).label }}<template v-if="o">
+                · {{ o.code }}
+              </template><template v-if="order?.shopName">
+                · {{ order.shopName }}
+              </template>
             </p>
             <h2
               :id="titleId"
               class="mt-1 text-[28px] font-extrabold leading-[1.1] tracking-[-0.03em] sm:text-[38px]"
             >
-              {{ formatKsh(orderTotal(o)) }}
+              {{ o ? formatAmount(o.money.youReceive) : 'New order' }}
             </h2>
-            <p class="mt-1 text-sm text-nav-text sm:text-[17px]">
-              {{ o.fulfilment === 'Pickup' ? o.customer : o.area }} · placed {{ orderClock(o.placedAt) }} · paid
-            </p>
-            <span class="mt-2 inline-flex items-center gap-1.5 rounded-badge bg-g-800 px-2 py-1 text-[13px] font-bold">
-              <IconBike
-                v-if="o.fulfilment === 'Delivery'"
-                :size="14"
-              />
-              <IconShoppingBag
-                v-else
-                :size="14"
-              />
-              {{ o.fulfilment }}
-            </span>
+            <template v-if="o">
+              <p class="mt-1 text-sm text-nav-text sm:text-[17px]">
+                {{ o.type === 'pickup' ? o.customer.name : (o.area || o.customer.name) }} · placed {{ orderClock(o.placedAt) }} · paid
+              </p>
+              <span class="mt-2 inline-flex items-center gap-1.5 rounded-badge bg-g-800 px-2 py-1 text-[13px] font-bold">
+                <IconBike
+                  v-if="o.type === 'delivery'"
+                  :size="14"
+                />
+                <IconShoppingBag
+                  v-else
+                  :size="14"
+                />
+                {{ typeLabel(o.type) }}
+              </span>
+            </template>
           </div>
           <button
             type="button"
@@ -143,124 +141,58 @@ function onDecline() {
         </header>
 
         <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-9 sm:py-7">
-          <!-- Items -->
-          <div class="rounded-card border border-line px-4 sm:px-5">
-            <ul>
-              <li
-                v-for="l in lines"
-                :key="l.id"
-                class="flex gap-3 border-b border-line py-3.5 sm:gap-5"
-              >
-                <span class="w-7 shrink-0 font-bold text-ink">{{ l.qty }}×</span>
-                <span class="min-w-0 flex-1">
-                  <span class="block text-[16px] text-ink">{{ l.name }}</span>
-                  <span
-                    v-if="l.options.length"
-                    class="mt-0.5 block text-sm font-semibold text-g-700"
-                  >With {{ l.options.map(x => `${x.name.toLowerCase()} (${formatKsh(x.price)})`).join(' · ') }}</span>
-                  <span
-                    v-else-if="l.label"
-                    class="mt-0.5 block text-sm text-soft"
-                  >{{ l.label }}</span>
-                  <span
-                    v-if="l.note"
-                    class="mt-2 inline-block rounded-sm bg-warning-bg px-2.5 py-1 text-sm font-semibold text-warning"
-                  >Note: {{ l.note }}</span>
-                </span>
-                <span class="shrink-0 font-bold text-ink">{{ formatKsh(lineTotal(l)) }}</span>
-              </li>
-            </ul>
-            <dl class="text-[15px]">
-              <div class="flex justify-between gap-4 border-b border-line py-3 pl-10 sm:pl-12">
-                <dt class="text-soft">
-                  Items
-                </dt>
-                <dd class="text-soft">
-                  {{ formatKsh(itemsTotal(o)) }}
-                </dd>
-              </div>
-              <div class="flex justify-between gap-4 border-b border-line py-3 pl-10 sm:pl-12">
-                <dt class="text-soft">
-                  Packaging
-                </dt>
-                <dd class="text-soft">
-                  {{ formatKsh(o.packaging) }}
-                </dd>
-              </div>
-              <div class="flex justify-between gap-4 py-3.5 pl-10 text-[17px] font-bold text-ink sm:pl-12">
-                <dt>You'll receive</dt>
-                <dd>{{ formatKsh(orderTotal(o)) }}</dd>
-              </div>
-            </dl>
-          </div>
-
-          <!-- Ready in -->
-          <fieldset class="mt-5">
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-              <legend class="float-left text-[16px] font-bold text-ink">
-                Ready in
-              </legend>
-              <div class="grid w-full grid-cols-4 gap-2 sm:flex sm:w-auto">
-                <label
-                  v-for="m in READY_IN_OPTIONS"
-                  :key="m"
-                  class="flex h-12 cursor-pointer items-center justify-center rounded-input border px-3 text-[15px] font-semibold transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-g-500 sm:min-w-[90px]"
-                  :class="readyIn === m ? 'border-g-500 bg-g-25 text-g-700' : 'border-line text-ink hover:border-field'"
-                >
-                  <input
-                    v-model="readyIn"
-                    type="radio"
-                    name="ready-in"
-                    :value="m"
-                    class="sr-only"
-                  >
-                  {{ m }} min
-                </label>
-              </div>
-              <p class="text-sm text-soft sm:ml-auto">
-                Suggested from prep times
-              </p>
-            </div>
-          </fieldset>
-
-          <!-- Rider -->
           <div
-            v-if="o.fulfilment === 'Delivery'"
-            class="mt-4 flex items-center gap-3.5 rounded-card border border-line p-3.5 sm:p-4"
+            v-if="loading"
+            class="flex flex-col gap-3"
+            aria-busy="true"
+            aria-label="Loading order"
           >
-            <span
-              class="grid size-11 shrink-0 place-items-center rounded-sm bg-g-900 text-g-300"
-              aria-hidden="true"
-            >
-              <IconBike :size="20" />
-            </span>
-            <p class="min-w-0 flex-1">
-              <span
-                id="request-rider-label"
-                class="block text-[15px] font-bold leading-[1.35] text-ink sm:text-[16px]"
-              >Request a Koko rider when I accept</span>
-              <span class="mt-0.5 block text-sm leading-[1.4] text-soft">They'll arrive before {{ riderBy }}. You can also request later.</span>
-            </p>
-            <BaseSwitch
-              v-model="withRider"
-              aria-labelledby="request-rider-label"
-            />
+            <span class="block h-14 animate-pulse rounded-card bg-chip" />
+            <span class="block h-14 animate-pulse rounded-card bg-chip" />
+            <span class="block h-24 animate-pulse rounded-card bg-chip" />
           </div>
+          <div
+            v-else-if="error"
+            class="flex flex-col items-center gap-3 px-5 py-8 text-center"
+            role="alert"
+          >
+            <p class="text-[17px] font-bold text-ink">
+              We couldn't load this order
+            </p>
+            <BaseButton
+              v-if="error === 'failed'"
+              variant="secondary"
+              size="sm"
+              @click="refresh()"
+            >
+              Try again
+            </BaseButton>
+          </div>
+          <template v-else-if="o">
+            <p
+              v-if="!waiting"
+              class="mb-4 rounded-input bg-chip px-4 py-3 text-[15px] text-ink"
+            >
+              This order is no longer waiting for an answer.
+            </p>
+            <OrdersItems :order="o" />
+          </template>
         </div>
 
-        <footer class="flex gap-3 border-t border-line px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3.5 sm:px-9 sm:pb-8 sm:pt-5">
+        <footer class="flex flex-col gap-2.5 border-t border-line px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3.5 sm:flex-row sm:gap-3 sm:px-9 sm:pb-8 sm:pt-5">
+          <OrdersActions
+            v-if="o?.actions.length"
+            :actions="o.actions"
+            :type="o.type"
+            size="lg"
+            class="sm:flex-[2]"
+          />
           <BaseButton
             variant="secondary"
-            class="w-[34%] shrink-0 sm:w-[210px]"
-            @click="onDecline"
+            class="sm:flex-1"
+            @click="onView"
           >
-            Decline
-          </BaseButton>
-          <BaseButton
-            class="flex-1"
-            @click="onAccept"
-          >
-            Accept order
+            View order
           </BaseButton>
         </footer>
       </div>

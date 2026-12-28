@@ -1,7 +1,7 @@
-import type { VendorShop } from './useVendorAccount'
+import type { AllShopsToday, ShopToday } from '#shared/types/vendor-api'
 
-/** "48 sec" or "2 min 5 sec". */
-export function formatSeconds(seconds: number) {
+/** "48 sec" or "2 min 5 sec"; "—" before the first accepted order. */
+export function formatSeconds(seconds: number | null) {
   if (!seconds) return '—'
   const s = Math.round(seconds)
   if (s < 60) return `${s} sec`
@@ -9,32 +9,61 @@ export function formatSeconds(seconds: number) {
   return s % 60 ? `${m} min ${s % 60} sec` : `${m} min`
 }
 
-const FREQUENCY_LABELS = { instant: 'Instant', daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' } as const
+/** "KSh 2,400" for KES (amounts come in shillings, as a string); other currencies by code. */
+function formatMoney(amount: string, code: string) {
+  const value = Math.round((Number(amount) || 0) * 100) / 100
+  if (code === 'KES') return formatPrice(value)
+  return `${code} ${value.toLocaleString('en-KE', { maximumFractionDigits: 2 })}`
+}
 
-/** Today's figures for the approved Overview: totals for the shops in view and one row per shop. */
+/**
+ * Today's figures for the approved Overview: GET /vendor/shops/{id}/orders/today with one shop selected,
+ * GET /vendor/orders/today (a row per shop + totals) with All shops. Read-only: loads with the page
+ * and again when the vendor comes back to the tab.
+ */
 export function useOverviewStats() {
+  const api = useApi()
   const { shops, shopsInView, selectedShop } = useVendorAccount()
+  const isAllShops = computed(() => !selectedShop.value)
+  const shopId = computed(() => selectedShop.value?.apiId ?? '')
 
-  const sum = (list: VendorShop[], pick: (s: VendorShop) => number) => list.reduce((n, s) => n + pick(s), 0)
+  const { data, status, refresh } = useAsyncData(
+    () => `orders-today-${isAllShops.value ? 'all' : shopId.value || 'none'}`,
+    async () => {
+      if (isAllShops.value) return { all: await api<AllShopsToday>('/vendor/orders/today') }
+      return shopId.value ? { one: await api<ShopToday>(`/vendor/shops/${shopId.value}/orders/today`) } : null
+    },
+    { server: false, lazy: true },
+  )
+  function onVisible() {
+    if (document.visibilityState === 'visible') refresh()
+  }
+  onMounted(() => document.addEventListener('visibilitychange', onVisible))
+  onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
 
   const totals = computed(() => {
-    const list = shopsInView.value
-    const orders = sum(list, s => s.today.orders)
-    const lastWeek = sum(list, s => s.today.ordersLastWeek)
-    // Average accept time weighted by each shop's orders.
-    const acceptWeighted = sum(list, s => s.today.avgAcceptSeconds * s.today.orders)
+    const d = data.value
+    const figures = d?.all?.allShops ?? d?.one
+    if (!figures) return null
+    const sales = d?.all
+      ? d.all.allShops.sales
+      : [{ currency: d!.one!.currency, amount: d!.one!.sales.amount, completedOrders: d!.one!.sales.completedOrders }]
+    const { total, delivery, pickup, sameDayLastWeek } = figures.orders
     return {
-      orders,
-      ordersChange: orders - lastWeek,
-      sales: sum(list, s => s.today.sales),
-      delivery: sum(list, s => s.today.delivery),
-      pickup: sum(list, s => s.today.pickup),
-      avgAcceptSeconds: orders ? acceptWeighted / orders : 0,
+      orders: total,
+      ordersChange: total - sameDayLastWeek,
+      // One amount per currency (only KES today).
+      sales: sales.length ? sales.map(s => formatMoney(s.amount, s.currency.code)).join(' · ') : formatPrice(0),
+      completedOrders: sales.reduce((n, s) => n + s.completedOrders, 0),
+      delivery,
+      pickup,
+      avgAccept: formatSeconds(figures.acceptance.averageSeconds),
+      limitMinutes: Math.round(figures.acceptance.limitSeconds / 60),
     }
   })
 
   const ordersChangeLabel = computed(() => {
-    const change = totals.value.ordersChange
+    const change = totals.value?.ordersChange ?? 0
     const day = nairobiWeekday()
     if (change === 0) return `Same as last ${day}`
     return `${change > 0 ? '+' : ''}${change} vs last ${day}`
@@ -42,30 +71,39 @@ export function useOverviewStats() {
 
   /** Delivery share of today's orders, 0–100, for the split bar. */
   const deliveryShare = computed(() => {
-    const { delivery, pickup } = totals.value
+    const { delivery = 0, pickup = 0 } = totals.value ?? {}
     return delivery + pickup ? Math.round((delivery / (delivery + pickup)) * 100) : 0
   })
 
-  const shopRows = computed(() => shops.value.map(shop => ({
-    shop,
-    landmark: shop.landmark.split(',')[0] ?? '',
-    orders: shop.today.orders,
-    sales: formatKsh(shop.today.sales),
-    split: `${shop.today.delivery} · ${shop.today.pickup}`,
-    avgAccept: formatSeconds(shop.today.avgAcceptSeconds),
-    state: shop.status === 'setting-up' ? 'setting-up' as const : shop.open ? 'open' as const : 'closed' as const,
-  })))
-
-  const payoutRows = computed(() => shopsInView.value.map(shop => ({
-    shop,
-    account: payoutAccountLabel(shop.payout),
-    timing: FREQUENCY_LABELS[shop.payout.frequency],
-    paid: formatKsh(shop.today.paidOut),
-    paysAt: shop.today.paidOut ? '' : shop.today.paysAt,
-  })))
+  /** By shop: the API's rows, with the logo, landmark and status from the shop list. */
+  const shopRows = computed(() => (data.value?.all?.shops ?? []).map((row) => {
+    const shop = shops.value.find(s => s.apiId === row.shopId)
+    return {
+      id: row.shopId,
+      shop,
+      name: shop?.name ?? row.name,
+      logoUrl: shop?.logoUrl ?? '',
+      landmark: shop?.landmark.split(',')[0] ?? '',
+      orders: row.orders.total,
+      sales: formatMoney(row.sales.amount, row.currency.code),
+      split: `${row.orders.delivery} · ${row.orders.pickup}`,
+      avgAccept: formatSeconds(row.acceptance.averageSeconds),
+      live: shop?.status === 'live',
+    }
+  }))
 
   /** Shops in view that still need setting up ("Finish setting up …" bars). */
   const settingUp = computed(() => shopsInView.value.filter(s => s.status === 'setting-up'))
 
-  return { totals, ordersChangeLabel, deliveryShare, shopRows, payoutRows, settingUp, isAllShops: computed(() => !selectedShop.value) }
+  return {
+    totals,
+    ordersChangeLabel,
+    deliveryShare,
+    shopRows,
+    settingUp,
+    isAllShops,
+    loading: computed(() => !data.value && (status.value === 'pending' || status.value === 'idle')),
+    failed: computed(() => !data.value && status.value === 'error'),
+    refresh,
+  }
 }
