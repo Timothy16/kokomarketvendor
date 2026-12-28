@@ -54,18 +54,10 @@ async function check() {
   if (!s || checking) return
   checking = true
   try {
-    // All shops: there's no count endpoint yet, so read the board's New column each time.
-    if (s.all) {
-      const board = await api<OrdersBoard>(s.path, { query: { type: 'all' } })
-      if (s.key !== watchedKey.value) return
-      count.value = board.counts.new
-      notice(s, board.columns.new)
-      return
-    }
     const { new: n } = await api<{ new: number }>(`${s.path}/new-count`)
     if (s.key !== watchedKey.value) return
     count.value = n
-    // First look at this shop: note what's there. Later: look again when the number goes up.
+    // First look: note what's there. Later: look again when the number goes up.
     const firstLook = !(s.key in seen.value)
     if ((firstLook && n > 0) || (!firstLook && n > (lastCount ?? 0))) {
       const board = await api<OrdersBoard>(s.path, { query: { type: 'all' } })
