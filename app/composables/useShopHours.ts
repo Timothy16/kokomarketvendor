@@ -45,6 +45,9 @@ export function availabilityText(availability: ShopHours['availability']) {
   return at && availability.nextState === 'open' ? `Closed · opens ${at}` : 'Closed'
 }
 
+/** Which shops are paused, by API id (from their hours). Read by the top bar and the shop switcher. */
+export const useShopsPaused = () => useState<Record<string, boolean>>('shops-paused', () => ({}))
+
 /**
  * Opening hours, pause and default prep time for one shop (GET …/hours). Every change answers with
  * the shop's hours, which replace what's on screen.
@@ -58,6 +61,12 @@ export function useShopHours(shopRef: MaybeRefOrGetter<VendorShop>) {
     () => (shop.value.apiId ? api<ShopHours>(`${base()}/hours`) : Promise.resolve(null)),
     { server: false, lazy: true },
   )
+  // Every answer (load, pause, resume, hours) says whether the shop is paused.
+  const paused = useShopsPaused()
+  watch(data, (h) => {
+    const id = shop.value.apiId
+    if (h && id) paused.value = { ...paused.value, [id]: h.availability.state === 'paused' }
+  }, { immediate: true })
 
   async function send(path: string, method: 'PUT' | 'POST', body?: object) {
     try {
@@ -79,4 +88,30 @@ export function useShopHours(shopRef: MaybeRefOrGetter<VendorShop>) {
     resume: () => send('resume', 'POST'),
     setPrepMinutes: (minutes: number) => send('prep-time', 'PUT', { minutes }),
   }
+}
+
+/**
+ * Loads whether each live shop is paused (GET …/hours per shop), for the "Receiving orders" pill with
+ * All shops. Again when the vendor comes back to the tab, since a timed pause ends by itself.
+ */
+export function useLoadShopsPaused(shopsRef: MaybeRefOrGetter<VendorShop[]>) {
+  const api = useApi()
+  const paused = useShopsPaused()
+  const ids = computed(() => toValue(shopsRef).filter(s => s.status === 'live' && s.apiId).map(s => s.apiId!))
+
+  async function load() {
+    const answers = await Promise.all(ids.value.map(id =>
+      api<ShopHours>(`/vendor/shops/${id}/hours`).then(h => [id, h.availability.state === 'paused'] as const).catch(() => null),
+    ))
+    const known = answers.filter(a => a !== null)
+    if (known.length) paused.value = { ...paused.value, ...Object.fromEntries(known) }
+  }
+
+  const onVisible = () => document.visibilityState === 'visible' && load()
+  watch(() => ids.value.join(), () => load())
+  onMounted(() => {
+    load()
+    document.addEventListener('visibilitychange', onVisible)
+  })
+  onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
 }

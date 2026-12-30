@@ -17,7 +17,7 @@ export function useVendorSession() {
   /** GET /vendor/shops; null when it couldn't load (the shops then come from /vendor/me). */
   const shops = useState<VendorShopDetails[] | null>('vendor-shops', () => null)
   const api = useApi()
-  const { applyProfile, resetSample } = useVendorAccount()
+  const { applyProfile, resetAccount } = useVendorAccount()
   const { files, loadFiles, clearFiles } = useOnboardingFiles()
 
   const isSignedIn = computed(() => Boolean(me.value))
@@ -112,7 +112,7 @@ export function useVendorSession() {
     shops.value = null
     clearFiles()
     loaded.value = true
-    resetSample()
+    resetAccount()
   }
 
   /** Settings › Password: POST /vendor/auth/change-password. Answers with the profile. */

@@ -1,30 +1,23 @@
 <script setup lang="ts">
-import type { PayoutRecord } from '~/composables/useEarnings'
+import type { EarningsEntry } from '#shared/types/vendor-api'
 
 definePageMeta({ layout: 'vendor', vendorTitle: 'Earnings', approvalFeature: 'Earnings' })
 useSeoMeta({ title: 'Payouts · Earnings · Koko Market for Business' })
 
-const shop = useSettingsShop()
-const { settings } = useShopSettings(shop)
-const { payouts, retrying } = useEarnings(shop)
-const { comingSoon } = useVendorToast()
+const { selectedShop, shops } = useVendorAccount()
+const { summary, shop } = useEarningsSummary()
+const { payouts, hasMore, status, moreStatus, load, loadMore } = usePayouts()
 
-// 8 per page, as in the design.
-const PAGE_SIZE = 8
-const page = ref(0)
-const pageCount = computed(() => Math.max(1, Math.ceil(payouts.value.length / PAGE_SIZE)))
-const rows = computed(() => payouts.value.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE))
-watch(() => shop.value.id, () => (page.value = 0))
-
-/** The other payout method the retry banner offers ("Equity · 7731"). */
-const fallback = computed(() => {
-  const other = settings.value.methods.find(m => !m.main)
-  return other ? `${other.provider.replace(' Bank', '')} · ${other.account.replace(/\D/g, '').slice(-4)}` : ''
-})
+const all = computed(() => !selectedShop.value)
+const shopRow = (id: string) => summary.value?.shops.find(s => s.shopId === id)
+const shopName = (id: string) => shopRow(id)?.name ?? shops.value.find(s => s.apiId === id)?.name ?? '—'
+/** Where the shop's payouts go now (the API lists the account per shop, not per payout). */
+const account = (id: string) => payoutAccount(shopRow(id)?.maskedAccount ?? null)
+const amount = (p: EarningsEntry) => formatMinor(Math.abs(Number(p.amountMinor)), p.currency, shopRow(p.shopId)?.minorUnits ?? 2)
 
 const drawerOpen = ref(false)
-const selected = ref<PayoutRecord | null>(null)
-function view(p: PayoutRecord) {
+const selected = ref<EarningsEntry | null>(null)
+function view(p: EarningsEntry) {
   selected.value = p
   drawerOpen.value = true
 }
@@ -48,208 +41,244 @@ const linkClass = 'rounded-sm text-[15px] font-bold text-g-700 hover:underline f
         @click="statementOpen = true"
       >
         <IconDownload />
-        <span class="hidden sm:inline">Download statement</span>
+        <span class="hidden xl:inline">Download statement</span>
       </BaseButton>
     </template>
 
-    <!-- A payout that hasn't gone through -->
-    <section
-      v-if="retrying"
-      class="flex flex-col gap-4 rounded-card border border-warning-solid/40 bg-warning-bg p-4 sm:flex-row sm:items-center sm:gap-5 sm:px-6 sm:py-5"
+    <!-- Couldn't load -->
+    <div
+      v-if="status === 'error'"
+      class="flex flex-col items-center gap-3 rounded-card border border-line bg-surface px-5 py-10 text-center"
       role="alert"
     >
-      <div class="flex min-w-0 flex-1 items-start gap-3.5">
-        <IconAlertTriangle
-          :size="22"
-          class="mt-0.5 shrink-0 text-warning"
-        />
-        <div>
-          <p class="text-[16px] font-bold leading-[1.35] text-warning">
-            Payout {{ retrying.id }} hasn't gone through yet
-          </p>
-          <p class="mt-0.5 text-[15px] leading-[1.5] text-warning">
-            {{ retrying.method }} was down at {{ formatPayoutTime(retrying.at).replace(/^.*, /, '') }}. We'll keep trying every 15 minutes.
-          </p>
-        </div>
-      </div>
-      <BaseButton
-        v-if="fallback"
-        variant="secondary"
-        size="md"
-        class="w-full shrink-0 bg-surface sm:h-12 sm:w-auto"
-        @click="comingSoon(`Send to ${fallback}`)"
-      >
-        Send to {{ fallback }} instead
-      </BaseButton>
-    </section>
-
-    <!-- Table: tablets and up -->
-    <div class="hidden overflow-x-auto rounded-card border border-line bg-surface md:block">
-      <table class="w-full min-w-[860px] text-[15px] text-ink">
-        <thead class="bg-table-head">
-          <tr>
-            <th :class="th">
-              Payout
-            </th>
-            <th :class="th">
-              Time
-            </th>
-            <th :class="th">
-              Order
-            </th>
-            <th :class="th">
-              Paid to
-            </th>
-            <th :class="[th, 'text-right']">
-              Amount
-            </th>
-            <th :class="th">
-              Status
-            </th>
-            <th :class="th">
-              <span class="sr-only">Actions</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="p in rows"
-            :key="p.id"
-            class="h-[70px] border-t border-line"
-          >
-            <td :class="[td, 'font-bold']">
-              {{ p.id }}
-            </td>
-            <td :class="td">
-              {{ formatPayoutTime(p.at) }}
-            </td>
-            <td :class="td">
-              {{ p.orderId }}
-            </td>
-            <td :class="td">
-              <span class="flex items-center gap-2.5 whitespace-nowrap">
-                <span class="rounded-badge bg-pay-mpesa px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.04em] text-white">{{ p.method === 'M-Pesa' ? 'M-Pesa' : 'Bank' }}</span>
-                {{ p.method }} · {{ p.accountTail }}
-              </span>
-            </td>
-            <td :class="[td, 'text-right']">
-              <span class="block font-bold">{{ formatKsh(p.amount) }}</span>
-              <span
-                v-if="p.held"
-                class="block whitespace-nowrap text-sm text-soft"
-              >{{ formatKsh(p.gross ?? 0) }} – {{ p.held.toLocaleString('en-KE') }} held</span>
-            </td>
-            <td :class="td">
-              <BaseTag :tone="PAYOUT_STATUS[p.status].tone">
-                {{ PAYOUT_STATUS[p.status].label }}
-              </BaseTag>
-            </td>
-            <td :class="[td, 'text-right']">
-              <button
-                type="button"
-                :class="linkClass"
-                aria-haspopup="dialog"
-                @click="view(p)"
-              >
-                View<span class="sr-only"> payout {{ p.id }}</span>
-              </button>
-            </td>
-          </tr>
-          <tr v-if="!rows.length">
-            <td
-              colspan="7"
-              class="h-[70px] border-t border-line px-6 text-soft"
-            >
-              No payouts yet. They appear here once orders are delivered or collected.
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-
-    <!-- Cards: phones. The whole card opens the payout. -->
-    <ul class="flex flex-col gap-3 md:hidden">
-      <li
-        v-for="p in rows"
-        :key="p.id"
-      >
-        <button
-          type="button"
-          class="block w-full rounded-card border border-line bg-surface p-4 text-left transition-colors active:bg-g-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
-          aria-haspopup="dialog"
-          @click="view(p)"
-        >
-          <span class="flex items-start justify-between gap-3">
-            <span class="min-w-0">
-              <span class="block font-bold text-ink">{{ p.id }}</span>
-              <span class="block text-sm text-soft">{{ formatPayoutTime(p.at) }} · {{ p.orderId }}</span>
-            </span>
-            <span class="shrink-0 text-right">
-              <span class="block font-bold text-ink">{{ formatKsh(p.amount) }}</span>
-              <span
-                v-if="p.held"
-                class="block text-xs text-soft"
-              >{{ formatKsh(p.gross ?? 0) }} – {{ p.held.toLocaleString('en-KE') }} held</span>
-            </span>
-          </span>
-          <span class="mt-3 flex items-center gap-2.5 border-t border-line pt-3 text-sm text-ink">
-            <span class="rounded-badge bg-pay-mpesa px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-white">{{ p.method === 'M-Pesa' ? 'M-Pesa' : 'Bank' }}</span>
-            {{ p.method }} · {{ p.accountTail }}
-            <BaseTag
-              :tone="PAYOUT_STATUS[p.status].tone"
-              class="ml-auto"
-            >
-              {{ PAYOUT_STATUS[p.status].label }}
-            </BaseTag>
-            <IconChevronRight class="text-faint" />
-          </span>
-        </button>
-      </li>
-      <li
-        v-if="!rows.length"
-        class="rounded-card border border-line bg-surface p-4 text-soft"
-      >
-        No payouts yet.
-      </li>
-    </ul>
-
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-      <p class="text-sm leading-[1.5] text-soft sm:text-[15px]">
-        Instant: each order is paid once it's delivered or collected. Change this in
-        <NuxtLink
-          to="/settings/payout"
-          class="rounded-sm font-semibold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
-        >Settings › Payout</NuxtLink>.
+      <p class="text-[17px] font-bold text-ink">
+        We couldn't load your payouts
       </p>
-      <nav
-        v-if="pageCount > 1"
-        class="flex shrink-0 items-center gap-5 self-end"
-        aria-label="Pages"
+      <p class="text-[15px] text-soft">
+        Check your connection and try again.
+      </p>
+      <BaseButton
+        variant="secondary"
+        size="sm"
+        @click="load()"
       >
-        <button
-          v-if="page > 0"
-          type="button"
-          :class="[linkClass, 'flex items-center gap-1']"
-          @click="page--"
-        >
-          <IconChevronLeft :size="16" />
-          Previous
-        </button>
-        <button
-          v-if="page < pageCount - 1"
-          type="button"
-          :class="[linkClass, 'flex items-center gap-1']"
-          @click="page++"
-        >
-          Next page
-          <IconArrowRight :size="16" />
-        </button>
-      </nav>
+        Try again
+      </BaseButton>
     </div>
+
+    <template v-else>
+      <!-- Table: tablets and up -->
+      <div
+        class="hidden overflow-x-auto rounded-card border border-line bg-surface transition-opacity md:block"
+        :class="status === 'loading' && payouts.length ? 'opacity-60' : ''"
+        :aria-busy="status === 'loading'"
+      >
+        <table class="w-full min-w-[860px] text-[15px] text-ink">
+          <thead class="bg-table-head">
+            <tr>
+              <th
+                v-if="all"
+                :class="th"
+              >
+                Shop
+              </th>
+              <th :class="th">
+                Payout
+              </th>
+              <th :class="th">
+                Time
+              </th>
+              <th :class="th">
+                Order
+              </th>
+              <th :class="th">
+                Paid to
+              </th>
+              <th :class="[th, 'text-right']">
+                Amount
+              </th>
+              <th :class="th">
+                Status
+              </th>
+              <th :class="th">
+                <span class="sr-only">Actions</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="p in payouts"
+              :key="p.id"
+              class="h-[70px] border-t border-line"
+            >
+              <td
+                v-if="all"
+                :class="[td, 'font-semibold']"
+              >
+                {{ shopName(p.shopId) }}
+              </td>
+              <!-- The API has no short payout reference yet. -->
+              <td :class="[td, 'font-bold text-faint']">
+                —
+              </td>
+              <td :class="td">
+                {{ formatPayoutTime(p.effectiveAt) }}
+              </td>
+              <td :class="td">
+                <button
+                  type="button"
+                  :class="linkClass"
+                  aria-haspopup="dialog"
+                  @click="view(p)"
+                >
+                  See orders<span class="sr-only"> in the payout of {{ formatPayoutTime(p.effectiveAt) }}</span>
+                </button>
+              </td>
+              <td :class="td">
+                <span
+                  v-if="account(p.shopId)"
+                  class="flex items-center gap-2.5 whitespace-nowrap"
+                >
+                  <span
+                    class="rounded-badge px-2 py-1 text-[10px] font-extrabold uppercase tracking-[0.04em]"
+                    :class="account(p.shopId)!.mpesa ? 'bg-pay-mpesa text-white' : 'bg-chip text-ink'"
+                  >{{ account(p.shopId)!.mpesa ? 'M-Pesa' : 'Bank' }}</span>
+                  {{ account(p.shopId)!.short }}
+                </span>
+                <span
+                  v-else
+                  class="text-faint"
+                >—</span>
+              </td>
+              <td :class="[td, 'text-right font-bold']">
+                {{ amount(p) }}
+              </td>
+              <td :class="td">
+                <BaseTag :tone="payoutStatus(p.state).tone">
+                  {{ payoutStatus(p.state).label }}
+                </BaseTag>
+              </td>
+              <td :class="[td, 'text-right']">
+                <button
+                  type="button"
+                  :class="linkClass"
+                  aria-haspopup="dialog"
+                  @click="view(p)"
+                >
+                  View<span class="sr-only"> payout of {{ formatPayoutTime(p.effectiveAt) }}</span>
+                </button>
+              </td>
+            </tr>
+            <template v-if="status === 'loading' && !payouts.length">
+              <tr
+                v-for="n in 4"
+                :key="n"
+                class="h-[70px] border-t border-line"
+              >
+                <td
+                  :colspan="all ? 8 : 7"
+                  class="px-6"
+                >
+                  <span class="block h-4 w-full animate-pulse rounded-sm bg-chip" />
+                </td>
+              </tr>
+            </template>
+            <tr v-else-if="!payouts.length">
+              <td
+                :colspan="all ? 8 : 7"
+                class="h-[70px] border-t border-line px-6 text-soft"
+              >
+                No payouts in these dates.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Cards: phones. The whole card opens the payout. -->
+      <ul
+        class="flex flex-col gap-3 md:hidden"
+        :aria-busy="status === 'loading'"
+      >
+        <li
+          v-for="p in payouts"
+          :key="p.id"
+        >
+          <button
+            type="button"
+            class="block w-full rounded-card border border-line bg-surface p-4 text-left transition-colors active:bg-g-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+            aria-haspopup="dialog"
+            @click="view(p)"
+          >
+            <span class="flex items-start justify-between gap-3">
+              <span class="min-w-0">
+                <span class="block font-bold text-ink">{{ all ? shopName(p.shopId) : 'Payout' }}</span>
+                <span class="block text-sm text-soft">{{ formatPayoutTime(p.effectiveAt) }} · See orders</span>
+              </span>
+              <span class="shrink-0 font-bold text-ink">{{ amount(p) }}</span>
+            </span>
+            <span class="mt-3 flex items-center gap-2.5 border-t border-line pt-3 text-sm text-ink">
+              <template v-if="account(p.shopId)">
+                <span
+                  class="rounded-badge px-1.5 py-0.5 text-[10px] font-extrabold uppercase"
+                  :class="account(p.shopId)!.mpesa ? 'bg-pay-mpesa text-white' : 'bg-chip text-ink'"
+                >{{ account(p.shopId)!.mpesa ? 'M-Pesa' : 'Bank' }}</span>
+                <span class="min-w-0 truncate">{{ account(p.shopId)!.short }}</span>
+              </template>
+              <BaseTag
+                :tone="payoutStatus(p.state).tone"
+                class="ml-auto"
+              >
+                {{ payoutStatus(p.state).label }}
+              </BaseTag>
+              <IconChevronRight class="shrink-0 text-faint" />
+            </span>
+          </button>
+        </li>
+        <template v-if="status === 'loading' && !payouts.length">
+          <li
+            v-for="n in 3"
+            :key="n"
+            class="h-[118px] animate-pulse rounded-card bg-chip"
+          />
+        </template>
+        <li
+          v-else-if="!payouts.length"
+          class="rounded-card border border-line bg-surface p-4 text-soft"
+        >
+          No payouts in these dates.
+        </li>
+      </ul>
+
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <p class="text-sm leading-[1.5] text-soft sm:text-[15px]">
+          {{ all ? 'Each shop has its own payout schedule.' : shop ? scheduleNote(shop) : '' }}
+          {{ all ? 'Change it in' : 'Change this in' }}
+          <NuxtLink
+            to="/settings/payout"
+            class="rounded-sm font-semibold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+          >Settings › Payout</NuxtLink>.
+        </p>
+        <BaseButton
+          v-if="hasMore"
+          variant="secondary"
+          size="sm"
+          class="w-full shrink-0 sm:w-auto sm:min-w-[200px]"
+          :loading="moreStatus === 'loading'"
+          @click="loadMore()"
+        >
+          {{ moreStatus === 'error' ? 'Try again' : 'Load more' }}
+        </BaseButton>
+      </div>
+    </template>
 
     <EarningsPayoutDrawer
       v-model:open="drawerOpen"
       :payout="selected"
+      :shop-name="selected ? shopName(selected.shopId) : ''"
+      :account="selected ? account(selected.shopId)?.full ?? '' : ''"
+      :minor-units="selected ? shopRow(selected.shopId)?.minorUnits ?? 2 : 2"
+      :show-shop="all"
     />
     <EarningsStatementModal v-model:open="statementOpen" />
   </EarningsShell>

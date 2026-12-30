@@ -21,7 +21,8 @@ export function useShopPayout(shopRef: MaybeRefOrGetter<VendorShop>) {
     try {
       data.value = await api<ShopPayoutDetails>(`${path()}/frequency`, { method: 'PUT', body: { frequency } })
       // The Shops page card shows the timing too.
-      updateShop(shop.value.id, { payout: { ...shop.value.payout, frequency: data.value.frequency as PayoutFrequency } })
+      const current = shop.value.payout
+      if (current) updateShop(shop.value.id, { payout: { ...current, frequency: data.value.frequency as PayoutFrequency } })
       return { ok: true as const, payout: data.value }
     }
     catch (error) {

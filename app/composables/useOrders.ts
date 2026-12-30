@@ -31,8 +31,8 @@ export const optionName = (option: OrderListOption) => (typeof option === 'strin
 export const itemLine = (item: { quantity: number, name: string, size: string | null }) =>
   `${item.quantity}× ${item.name}${item.size ? ` · ${item.size}` : ''}`
 
-const DECLINE_REASONS: Record<string, string> = { item_sold_out: 'Item sold out', too_busy: 'Too busy' }
-export const declineReasonText = (reason: string | null) => (reason ? DECLINE_REASONS[reason] ?? humanize(reason) : '')
+const DECLINE_TEXT: Record<string, string> = { item_sold_out: 'Item sold out', too_busy: 'Too busy', closing_soon: 'Closing soon' }
+export const declineReasonText = (reason: string | null) => (reason ? DECLINE_TEXT[reason] ?? humanize(reason) : '')
 
 /** Status tag for an order: where it is now, or how it ended. */
 export function orderOutcome(o: Outcome): { label: string, tone: 'success' | 'danger' | 'neutral' | 'warning' | 'info', detail: string } {
@@ -214,6 +214,8 @@ export function useOrderBoard() {
     load()
   })
   watch([type, search], () => load())
+  // An order action changed something: show it now.
+  watch(useOrderActions().version, () => load())
   onMounted(load)
   usePoll(() => !busy.value && load(), BOARD_POLL_MS)
 
@@ -356,6 +358,16 @@ export function useOrderDetails(order: Ref<OrderRef | null>, active: Ref<boolean
   }, { immediate: true })
   // Opening the same order again shows it fresh.
   watch(active, isActive => isActive && !busy.value && load())
+  // An action answered with this order: show it straight away, then reload (also after a failed action).
+  const { lastResult, version } = useOrderActions()
+  watch(lastResult, (result) => {
+    if (!result || result.id !== order.value?.id) return
+    request++
+    details.value = result
+    error.value = ''
+    busy.value = false
+  })
+  watch(version, () => active.value && load())
   usePoll(() => active.value && !busy.value && load(), BOARD_POLL_MS)
 
   return {

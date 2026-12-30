@@ -20,7 +20,7 @@ const session = useVendorSession()
 const isEdit = computed(() => Boolean(props.shop))
 const areas = computed(() => (options.data.value?.areas ?? []).map(a => a.name))
 /** Shops whose payout account a new shop can reuse. */
-const reusable = computed(() => shops.value.filter(s => s.canReusePayout && s.apiId && s.id !== props.shop?.id))
+const reusable = computed(() => shops.value.filter((s): s is VendorShop & { payout: ShopPayout } => Boolean(s.canReusePayout && s.apiId && s.payout) && s.id !== props.shop?.id))
 const frequencyLabel = (payout: ShopPayout) => PAYOUT_FREQUENCIES.find(f => f.value === payout.frequency)?.title ?? payout.frequency
 
 interface Form {
@@ -84,7 +84,7 @@ watch(open, (value) => {
         logo: asUpload(shop.logoUrl),
         cover: asUpload(shop.coverUrl),
         payoutChoice: 'new',
-        account: { ...emptyPayoutAccount(), currency: shop.payout.currency },
+        account: { ...emptyPayoutAccount(), ...(shop.payout ? { currency: shop.payout.currency } : {}) },
       }
     : blankForm()
 })
@@ -180,10 +180,10 @@ function saveEdit(shop: VendorShop) {
   const f = form.value
   const same = shops.value.find(s => s.apiId === f.payoutChoice)
   const payTo = newAccount.value
-  const payout: ShopPayout = same
+  const payout: ShopPayout | null = same?.payout
     ? { ...same.payout }
     : payTo
-      ? { method: payTo.method, account: payTo.account, currency: f.account.currency, frequency: shop.payout.frequency }
+      ? { method: payTo.method, account: payTo.account, currency: f.account.currency, frequency: shop.payout?.frequency ?? 'instant' }
       : shop.payout
   updateShop(shop.id, {
     name: f.name.trim(),
@@ -295,7 +295,7 @@ function saveEdit(shop: VendorShop) {
             <span class="min-w-0 flex-1">
               <span class="block text-[15px] font-bold leading-[1.3] text-ink">A different account</span>
               <span class="mt-0.5 block text-caption text-soft">
-                <template v-if="shop">Now: {{ payoutAccountLabel(shop.payout) }} · {{ shop.payout.currency }}</template>
+                <template v-if="shop?.payout">Now: {{ payoutAccountLabel(shop.payout) }} · {{ shop.payout.currency }}</template>
                 <template v-else>M-Pesa or a bank account</template>
               </span>
             </span>

@@ -9,27 +9,35 @@ import type { OrderRef } from '~/composables/useOrderDialogs'
  * vendor has tapped the page, as browsers require for sound).
  */
 const api = useApi()
-const { panel: panelOrder, incoming: incomingOrder } = useOrderDialogs()
+const { panel: panelOrder, incoming: incomingOrder, declining, changing, collecting } = useOrderDialogs()
 const { count, seen, arrival, notice } = useNewOrders()
 const { isApproved, selectedShop, shops } = useVendorAccount()
 const scope = useOrdersScope()
 
-/** Keeps the last order while a dialog animates closed. */
-function remembered(order: Ref<OrderRef | null>) {
-  const last = ref<OrderRef | null>(order.value)
-  watch(order, (value) => {
+/** Keeps the last value while a dialog animates closed. */
+function remembered<T>(state: Ref<T | null>) {
+  const last = ref(state.value) as Ref<T | null>
+  watch(state, (value) => {
     if (value) last.value = value
   })
   const open = computed({
-    get: () => Boolean(order.value),
+    get: () => Boolean(state.value),
     set: (value: boolean) => {
-      if (!value) order.value = null
+      if (!value) state.value = null
     },
   })
   return { last, open }
 }
 const panel = remembered(panelOrder)
 const incoming = remembered(incomingOrder)
+const decline = remembered(declining)
+const change = remembered(changing)
+const collect = remembered(collecting)
+
+// Declined from the new-order pop-up: that pop-up has nothing left to ask.
+function onDeclined(order: OrderRef) {
+  if (incomingOrder.value?.id === order.id) incomingOrder.value = null
+}
 
 // "View order": open it on the live board.
 async function viewOrder(order: OrderRef) {
@@ -78,12 +86,17 @@ async function check() {
 watch([() => scope.value.key, watchedKey], () => {
   panelOrder.value = null
   incomingOrder.value = null
+  declining.value = null
+  collecting.value = null
+  changing.value = null
   count.value = null
   lastCount = null
   check()
 })
 
 usePoll(check, NEW_COUNT_POLL_MS)
+// After an order action the count has changed.
+watch(useOrderActions().version, () => check())
 
 let audio: AudioContext | null = null
 function unlockAudio() {
@@ -136,6 +149,22 @@ onMounted(() => {
       v-model:open="incoming.open.value"
       :order="incoming.last.value"
       @view="viewOrder"
+    />
+    <OrdersDeclineModal
+      v-model:open="decline.open.value"
+      :order="decline.last.value?.order ?? null"
+      :code="decline.last.value?.code ?? ''"
+      @declined="onDeclined"
+    />
+    <OrdersCollectModal
+      v-model:open="collect.open.value"
+      :order="collect.last.value?.order ?? null"
+      :code="collect.last.value?.code ?? ''"
+    />
+    <OrdersChangeModal
+      v-model:open="change.open.value"
+      :order="change.last.value?.order ?? null"
+      :details="change.last.value?.details ?? null"
     />
   </div>
 </template>

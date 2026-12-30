@@ -179,21 +179,27 @@ function onView() {
           </template>
         </div>
 
-        <footer class="flex flex-col gap-2.5 border-t border-line px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3.5 sm:flex-row sm:gap-3 sm:px-9 sm:pb-8 sm:pt-5">
+        <footer class="border-t border-line px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3.5 sm:px-9 sm:pb-8 sm:pt-5">
           <OrdersActions
-            v-if="o?.actions.length"
-            :actions="o.actions"
-            :type="o.type"
+            v-if="order"
+            :order="order"
+            :code="o?.code ?? ''"
+            :actions="o?.actions ?? []"
+            :type="o?.type ?? 'pickup'"
+            :ready-time="o?.readyTime ?? null"
             size="lg"
-            class="sm:flex-[2]"
-          />
-          <BaseButton
-            variant="secondary"
-            class="sm:flex-1"
-            @click="onView"
+            @done="open = false"
           >
-            View order
-          </BaseButton>
+            <template #after>
+              <BaseButton
+                variant="secondary"
+                class="basis-full sm:flex-1 sm:basis-auto"
+                @click="onView"
+              >
+                View order
+              </BaseButton>
+            </template>
+          </OrdersActions>
         </footer>
       </div>
     </div>

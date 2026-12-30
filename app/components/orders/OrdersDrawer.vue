@@ -7,6 +7,11 @@ const open = defineModel<boolean>('open', { default: false })
 
 const { details: o, loading, error, refresh } = useOrderDetails(toRef(props, 'order'), open)
 const { comingSoon } = useVendorToast()
+const { changing } = useOrderDialogs()
+
+function openChange() {
+  if (props.order && o.value) changing.value = { order: props.order, details: o.value }
+}
 
 const isPickup = computed(() => o.value?.type === 'pickup')
 const outcome = computed(() => (o.value ? orderOutcome(o.value) : null))
@@ -199,9 +204,21 @@ const tel = (phone: string) => `tel:${phone.replace(/\s/g, '')}`
       </div>
 
       <!-- Items and money -->
-      <h3 class="mt-6 text-[17px] font-bold text-ink">
-        Items
-      </h3>
+      <div class="mt-6 flex items-center justify-between gap-3">
+        <h3 class="text-[17px] font-bold text-ink">
+          Items
+        </h3>
+        <button
+          v-if="o.actions.includes('change')"
+          type="button"
+          class="flex items-center gap-1.5 rounded-sm text-[15px] font-bold text-g-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500"
+          aria-haspopup="dialog"
+          @click="openChange"
+        >
+          <IconPencil :size="16" />
+          Change order
+        </button>
+      </div>
       <OrdersItems
         :order="o"
         class="mt-3"
@@ -236,22 +253,27 @@ const tel = (phone: string) => `tel:${phone.replace(/\s/g, '')}`
     </template>
 
     <template #footer>
-      <BaseButton
-        variant="secondary"
-        class="w-14 shrink-0 max-sm:px-0 sm:w-[150px]"
-        aria-label="Print"
-        @click="comingSoon('Print')"
-      >
-        <IconPrinter />
-        <span class="hidden sm:inline">Print</span>
-      </BaseButton>
       <OrdersActions
-        v-if="o?.actions.length"
-        :actions="o.actions"
-        :type="o.type"
+        :order="order ?? { id: '', shopId: '', shopName: '' }"
+        :code="o?.code ?? ''"
+        :actions="o?.actions ?? []"
+        :type="o?.type ?? 'pickup'"
+        :ready-time="o?.readyTime ?? null"
         size="lg"
         class="min-w-0 flex-1"
-      />
+      >
+        <template #before>
+          <BaseButton
+            variant="secondary"
+            class="w-14 shrink-0 max-sm:px-0 sm:w-[150px]"
+            aria-label="Print"
+            @click="comingSoon('Print')"
+          >
+            <IconPrinter />
+            <span class="hidden sm:inline">Print</span>
+          </BaseButton>
+        </template>
+      </OrdersActions>
     </template>
   </BaseDrawer>
 </template>

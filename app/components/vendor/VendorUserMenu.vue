@@ -1,8 +1,7 @@
 <script setup lang="ts">
-const { account, isApproved, logOut, setPreviewState } = useVendorAccount()
+const { account, logOut } = useVendorAccount()
 const name = computed(() => shortName(account.value.ownerName))
 const { failed, imageRef, onError } = useImageFallback(() => account.value.avatarUrl)
-const isDev = import.meta.dev
 
 const itemClass = 'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-left text-sm font-semibold text-ink hover:bg-g-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500'
 </script>
@@ -34,7 +33,7 @@ const itemClass = 'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-
       </span>
     </template>
 
-    <template #default="{ close }">
+    <template #default>
       <div class="min-w-[220px]">
         <p class="px-2.5 pb-2 pt-1.5 text-caption text-soft">
           Signed in as <span class="block font-semibold text-ink">{{ account.ownerName }}</span>
@@ -47,40 +46,6 @@ const itemClass = 'flex w-full items-center gap-2.5 rounded-sm px-2.5 py-2 text-
           <IconLogOut />
           Log out
         </button>
-
-        <!-- Development only: preview both account states with sample data. -->
-        <div
-          v-if="isDev"
-          class="mt-1.5 border-t border-line pt-1.5"
-        >
-          <p class="px-2.5 py-1 text-overline uppercase text-faint">
-            Preview (dev only)
-          </p>
-          <button
-            type="button"
-            :class="itemClass"
-            :aria-pressed="!isApproved"
-            @click="setPreviewState('in-review'); close(true)"
-          >
-            Not approved yet
-            <IconCheck
-              v-if="!isApproved"
-              class="ml-auto text-g-500"
-            />
-          </button>
-          <button
-            type="button"
-            :class="itemClass"
-            :aria-pressed="isApproved"
-            @click="setPreviewState('approved'); close(true)"
-          >
-            Approved, 2 shops
-            <IconCheck
-              v-if="isApproved"
-              class="ml-auto text-g-500"
-            />
-          </button>
-        </div>
       </div>
     </template>
   </BasePopover>

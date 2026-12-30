@@ -547,3 +547,61 @@ export interface OrderDetails {
   pickupCodeLockedUntil: string | null
   serverTime: string
 }
+
+// ---------- Earnings (amounts in minor units, as strings unless noted) ----------
+
+/** One shop in GET /vendor/earnings. earned/netEarned/paid/deductions cover the date range; pending/available are balances now. */
+export interface EarningsShop {
+  shopId: string
+  name: string
+  currency: string
+  minorUnits: number
+  timeZone: string
+  earned: string
+  netEarned: string
+  paid: string
+  pending: string
+  available: string
+  deductions: string
+  daily: { day: string, itemsMinor: string, packagingMinor: string }[]
+  frequency: string
+  nextPayoutAt: string | null
+  maskedAccount: string | null
+}
+
+/** GET /vendor/earnings?from&to: every shop, plus totals by currency. */
+export interface EarningsSummary {
+  asOf: string
+  shops: EarningsShop[]
+  totals: { currency: string, earned: string, netEarned: string, paid: string, pending: string, available: string, deductions: string }[]
+}
+
+/** An order earning, payout or deduction. Payouts have a negative amount. */
+export interface EarningsEntry {
+  id: string
+  shopId: string
+  effectiveAt: string
+  kind: string
+  currency: string
+  amountMinor: string
+  /** On an order earning: the payout that paid it. */
+  payoutId: string | null
+  availableAt: string | null
+  orderNumber: string | null
+  state: string
+  lines: { name: string, quantity: number, unitMinor: number }[] | null
+  packagingMinor: number | null
+  simulated: boolean | null
+  day: string
+}
+
+/** Entries and payout lists, newest first; pass nextCursor as `after`. */
+export interface EarningsEntriesPage {
+  entries: EarningsEntry[]
+  nextCursor: string | null
+}
+
+/** GET /vendor/shops/{shopId}/earnings/payouts/{payoutId}: the payout and the orders it paid. */
+export interface PayoutDetails extends EarningsEntriesPage {
+  payout: EarningsEntry
+}

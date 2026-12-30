@@ -64,10 +64,11 @@ export function useVendorNav() {
   /** Before approval: the review tag ("Under review"). */
   const reviewTag = computed(() => REVIEW_TAGS[account.value.status])
 
-  /** After approval: "Receiving orders · 2 shops open". Status only, from opening hours. */
+  /** After approval: "Receiving orders · 2 shops open". A shop is open when it's live and not paused. */
+  const paused = useShopsPaused()
   const ordersStatus = computed(() => {
     const live = shopsInView.value.filter(s => s.status === 'live')
-    const open = live.filter(s => s.open).length
+    const open = live.filter(s => !paused.value[s.apiId ?? '']).length
     if (!live.length) return { receiving: false, label: 'No shops live yet', short: 'Not live' }
     if (!open) return { receiving: false, label: 'Orders paused', short: 'Paused' }
     if (selectedShop.value || live.length === 1) return { receiving: true, label: 'Receiving orders', short: 'Open' }

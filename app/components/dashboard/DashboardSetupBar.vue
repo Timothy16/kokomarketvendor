@@ -26,7 +26,10 @@ const { summary } = useShopSetup(() => props.shop)
             Setting up
           </BaseTag>
         </p>
-        <div class="mt-2 flex items-center gap-3">
+        <div
+          v-if="summary"
+          class="mt-2 flex items-center gap-3"
+        >
           <BaseProgress
             :value="summary.done"
             :max="summary.total"
@@ -37,7 +40,7 @@ const { summary } = useShopSetup(() => props.shop)
           <span class="whitespace-nowrap text-sm font-bold text-g-700">{{ summary.done }} of {{ summary.total }} done</span>
         </div>
         <p
-          v-if="summary.next"
+          v-if="summary?.next"
           class="mt-1.5 text-caption text-soft"
         >
           {{ summary.next }}

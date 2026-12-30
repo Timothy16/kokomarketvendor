@@ -5,8 +5,10 @@ const props = withDefaults(
     label: string
     length?: number
     error?: string
+    /** Focus the first box when a dialog opens. */
+    autofocus?: boolean
   }>(),
-  { length: 6, error: '' },
+  { length: 6, error: '', autofocus: false },
 )
 
 /** Entered code. Empty boxes in the middle are stored as spaces; trailing blanks are trimmed. */
@@ -91,7 +93,10 @@ defineExpose({
     >
       {{ label }}
     </legend>
-    <div class="grid grid-cols-6 gap-2 sm:gap-2.5">
+    <div
+      class="grid gap-2 sm:gap-2.5"
+      :class="length === 4 ? 'grid-cols-4' : 'grid-cols-6'"
+    >
       <input
         v-for="(digit, i) in digits"
         :id="i === 0 ? id : undefined"
@@ -101,12 +106,13 @@ defineExpose({
         type="text"
         inputmode="numeric"
         pattern="[0-9]*"
-        maxlength="6"
+        :maxlength="length"
         :autocomplete="i === 0 ? 'one-time-code' : 'off'"
+        :autofocus="autofocus && i === 0"
         :aria-label="`Digit ${i + 1} of ${length}`"
         :aria-invalid="error ? 'true' : undefined"
         :aria-describedby="error ? `${id}-error` : undefined"
-        class="h-[58px] w-full min-w-0 rounded-input border bg-surface text-center text-[22px] font-semibold text-ink outline-none transition-[border-color,box-shadow] duration-150 focus:border-[1.5px] sm:h-[62px]"
+        class="h-[58px] w-full min-w-0 rounded-input border bg-surface text-center text-[22px] font-semibold text-ink outline-none transition-[border-color,box-shadow] duration-150 focus:border-[1.5px] disabled:cursor-not-allowed disabled:bg-app disabled:text-faint sm:h-[62px]"
         :class="error ? 'border-danger-solid' : 'border-field focus:border-g-500 focus:shadow-focus'"
         @input="onInput(i, $event)"
         @keydown="onKeydown(i, $event)"

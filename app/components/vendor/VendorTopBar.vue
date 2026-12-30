@@ -1,8 +1,10 @@
 <script setup lang="ts">
 const title = useVendorTitle()
 const route = useRoute()
-const { isApproved, selectedShop } = useVendorAccount()
+const { isApproved, selectedShop, shops } = useVendorAccount()
 const { reviewTag, ordersStatus } = useVendorNav()
+// Which live shops are paused, for the "Receiving orders" pill and the shop switcher.
+useLoadShopsPaused(() => (isApproved.value ? shops.value : []))
 
 /** A page can put one button in the top bar instead of the status, e.g. Shops → "+ Add a shop". */
 const action = computed(() => route.meta.topbarAction)

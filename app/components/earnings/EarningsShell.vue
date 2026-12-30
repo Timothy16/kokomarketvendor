@@ -1,16 +1,16 @@
 <script setup lang="ts">
-/** Earnings frame: Earnings · Payouts tabs, the shop name, and an optional action (Download statement). */
+/** Earnings frame: Earnings · Payouts tabs, the shop name, the shared date range and an optional action (Download statement). */
 const TABS = [
   { label: 'Earnings', to: '/earnings' },
   { label: 'Payouts', to: '/earnings/payouts' },
 ]
 const route = useRoute()
-const shop = useSettingsShop()
+const { selectedShop } = useVendorAccount()
 </script>
 
 <template>
   <div class="mx-auto flex w-full max-w-[1200px] flex-col gap-4 lg:gap-6">
-    <div class="flex items-end justify-between gap-4">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:gap-4">
       <nav
         aria-label="Earnings"
         class="flex flex-1 gap-6 border-b border-line"
@@ -27,10 +27,13 @@ const shop = useSettingsShop()
         </NuxtLink>
         <p class="ml-auto hidden items-center gap-2 pb-3 text-[15px] text-soft lg:flex">
           <IconStore :size="16" />
-          {{ shop.name }}
+          {{ selectedShop?.name ?? 'All shops' }}
         </p>
       </nav>
-      <slot name="action" />
+      <div class="flex shrink-0 items-center justify-end gap-2.5">
+        <EarningsRangePicker />
+        <slot name="action" />
+      </div>
     </div>
     <slot />
   </div>

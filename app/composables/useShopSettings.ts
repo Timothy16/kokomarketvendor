@@ -70,15 +70,17 @@ function defaultSettings(shop: VendorShop): ShopSettings {
     minimumOrder: 0,
     staff: [],
     email: { address: '', on: false },
-    currency: shop.payout.currency,
-    methods: [{
-      id: `${shop.id}-1`,
-      kind: shop.payout.method === 'M-Pesa' ? 'mpesa' : 'bank',
-      provider: shop.payout.method,
-      account: shop.payout.account,
-      holder: '',
-      main: true,
-    }],
+    currency: shop.payout?.currency ?? 'KES',
+    methods: shop.payout
+      ? [{
+          id: `${shop.id}-1`,
+          kind: shop.payout.method === 'M-Pesa' ? 'mpesa' : 'bank',
+          provider: shop.payout.method,
+          account: shop.payout.account,
+          holder: '',
+          main: true,
+        }]
+      : [],
   }
 }
 

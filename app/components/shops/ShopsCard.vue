@@ -10,27 +10,26 @@ const emit = defineEmits<{ open: [], edit: [] }>()
 const { summary: progress } = useShopSetup(() => props.shop)
 const live = computed(() => props.shop.status === 'live')
 
-/** Tag from the API's shop status; sample shops (no apiStatus) go by their own status. */
+/** Tag from the API's shop status. */
 const TAGS: Record<ShopApiStatus, { label: string, tone: 'success' | 'warning' | 'danger' }> = {
   pending_review: { label: 'In review', tone: 'warning' },
   setup_pending: { label: 'Setting up', tone: 'warning' },
   live: { label: 'Live', tone: 'success' },
   rejected: { label: 'Not approved', tone: 'danger' },
 }
-const tag = computed(() => TAGS[props.shop.apiStatus ?? (live.value ? 'live' : 'setup_pending')])
+const tag = computed(() => TAGS[props.shop.apiStatus ?? 'setup_pending'])
 
 /** "Kilimani · Opposite Yaya Centre", or whichever of the two is known. */
 const address = computed(() => [props.shop.area, props.shop.landmark].filter(Boolean).join(' · '))
 
-// Real shops: menu and payout from GET /vendor/shops; sales have no API yet, so "—".
+// Menu and payout from GET /vendor/shops ("—" until it answers); today's sales have no API here yet.
 const figures = computed(() => {
-  const { apiId, progress: known, setup, today, payout } = props.shop
-  if (apiId && !known) return { menu: '—', today: '—', payout: '—', timing: '—' }
+  const { progress: known, setup, payout } = props.shop
   return {
-    menu: `${setup.menuItemCount} ${setup.menuItemCount === 1 ? 'item' : 'items'}`,
-    today: apiId ? '—' : formatKsh(today.sales),
-    payout: `${payout.method} · ${payout.currency}`,
-    timing: PAYOUT_FREQUENCIES.find(f => f.value === payout.frequency)?.title ?? '—',
+    menu: known ? `${setup.menuItemCount} ${setup.menuItemCount === 1 ? 'item' : 'items'}` : '—',
+    today: '—',
+    payout: payout ? `${payout.method} · ${payout.currency}` : '—',
+    timing: (payout && PAYOUT_FREQUENCIES.find(f => f.value === payout.frequency)?.title) ?? '—',
   }
 })
 </script>
@@ -118,7 +117,7 @@ const figures = computed(() => {
           </div>
         </dl>
 
-        <template v-else>
+        <template v-else-if="progress">
           <div class="flex items-center gap-4">
             <BaseProgress
               :value="progress.done"

@@ -8,7 +8,6 @@ import type { ChoiceGroup, MenuItem, PackSize } from '~/composables/useMenu'
 const props = defineProps<{ item: MenuItem, isNew?: boolean }>()
 
 const shop = useSettingsShop()
-const { groupChoices } = useMenu(shop)
 // Categories come from the API; Add item and Save changes go through the API.
 const { sections: categories, loading: categoriesLoading } = useMenuSections(shop)
 const { uploadPhoto, create, update, setAvailable, setVariantStock, remove } = useMenuItems(shop)

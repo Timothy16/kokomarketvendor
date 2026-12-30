@@ -4,7 +4,6 @@ import type { ChoiceGroup, MenuItem } from '~/composables/useMenu'
 /** "How customers see it": the item as the shop page shows it, at delivery prices. Picks are for trying it out only. */
 const props = defineProps<{ item: MenuItem }>()
 const shop = useSettingsShop()
-const { groupChoices } = useMenu(shop)
 const { rates, delivery } = useCommission(shop)
 const uid = useId()
 

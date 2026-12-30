@@ -119,6 +119,8 @@ const options = (item: OrderSummary['items'][number]) => item.options.map(option
     </p>
 
     <OrdersActions
+      :order="orderRef(scope, o)"
+      :code="o.code"
       :actions="o.actions"
       :type="o.type"
       class="relative mt-3.5"

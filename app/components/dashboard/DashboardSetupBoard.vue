@@ -4,14 +4,13 @@ import type { VendorShop } from '~/composables/useVendorAccount'
 /** "Get {shop} ready": progress, task cards and the Go live bar for one shop (GET …/overview). */
 const props = defineProps<{ shop: VendorShop }>()
 
-const { isApproved, goLive: sampleGoLive } = useVendorAccount()
+const { isApproved } = useVendorAccount()
 const { show } = useVendorToast()
 const { overview, loading, failed, refresh, goLive } = useShopOverview(() => props.shop)
 const { tasks, doneCount, totalCount, firstOpenKey, isLive, canGoLive, blockersText } = useShopSetup(() => props.shop, overview)
 
-/** Real shops wait for the overview; sample shops (no API id) show straight away. */
-const waiting = computed(() => Boolean(props.shop.apiId) && loading.value)
-const unavailable = computed(() => Boolean(props.shop.apiId) && failed.value)
+const waiting = loading
+const unavailable = failed
 
 const goLiveNote = computed(() => {
   if (isLive.value) return { title: `${props.shop.name} is live`, text: 'Customers can find and order from this shop in the Kokosend app.' }
@@ -30,10 +29,6 @@ async function onGoLive() {
   if (!canGoLive.value || pending.value) return
   pending.value = true
   try {
-    if (!props.shop.apiId) {
-      await sampleGoLive(props.shop.id)
-      return
-    }
     const result = await goLive()
     if (!result.ok) {
       show(result.message)

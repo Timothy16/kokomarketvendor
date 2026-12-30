@@ -17,8 +17,9 @@ const current = computed(() => (multi.value ? selectedShop.value : firstShop.val
 const currentName = computed(() => current.value?.name ?? 'All shops')
 const logo = computed(() => current.value?.logoUrl ?? firstShop.value.logoUrl)
 
+const paused = useShopsPaused()
 const shopState = (shop: (typeof shops.value)[number]) =>
-  shop.status === 'setting-up' ? 'Setting up' : shop.open ? 'Open' : 'Closed'
+  shop.status === 'setting-up' ? 'Setting up' : paused.value[shop.apiId ?? ''] ? 'Paused' : 'Open'
 
 const itemClass = 'flex w-full items-center gap-3 rounded-input px-2.5 py-2 text-left hover:bg-g-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-g-500'
 

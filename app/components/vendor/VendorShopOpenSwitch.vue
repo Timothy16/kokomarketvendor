@@ -7,7 +7,6 @@ import type { VendorShop } from '~/composables/useVendorAccount'
  */
 const props = defineProps<{ shop: VendorShop }>()
 
-const { shops } = useVendorAccount()
 const { hours, refresh, pause, resume } = useShopHours(() => props.shop)
 const { show } = useVendorToast()
 
@@ -15,12 +14,6 @@ const paused = computed(() => hours.value?.availability.state === 'paused')
 /** The state being sent, shown straight away. */
 const sending = ref<boolean | null>(null)
 const open = computed(() => sending.value ?? !paused.value)
-
-// The "Receiving orders" pill reads the shop's open flag.
-watch(paused, (value) => {
-  const shop = shops.value.find(s => s.id === props.shop.id)
-  if (shop) shop.open = !value
-}, { immediate: true })
 
 async function onToggle(on: boolean) {
   if (sending.value !== null || !hours.value) return

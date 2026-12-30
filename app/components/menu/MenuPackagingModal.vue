@@ -4,7 +4,6 @@ const open = defineModel<boolean>('open', { default: false })
 const shop = useSettingsShop()
 const packagingFee = usePackagingFee(shop)
 /** Keeps the shop set-up checklist in step (it still reads the fee from the account). */
-const { setPackagingFee } = useMenu(shop)
 const { show } = useVendorToast()
 
 const amount = ref('')
@@ -43,7 +42,6 @@ async function onSave() {
     saveError.value = result.message
     return
   }
-  setPackagingFee(fee.value)
   show(charge.value ? `Packaging fee saved: ${formatKsh(fee.value)} per order` : 'Packaging fee switched off')
   open.value = false
 }

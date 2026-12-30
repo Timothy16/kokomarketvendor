@@ -26,3 +26,10 @@ export function formatPrice(amount: number) {
   if (Number.isInteger(amount)) return formatKsh(amount)
   return `KSh ${amount.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
+
+/** An API amount in minor units ("61000" with 2 → "KSh 610"); other currencies by code. */
+export function formatMinor(minor: string | number, currency = 'KES', minorUnits = 2) {
+  const value = (Number(minor) || 0) / 10 ** minorUnits
+  if (currency === 'KES') return formatPrice(value)
+  return `${currency} ${value.toLocaleString('en-KE', { maximumFractionDigits: minorUnits })}`
+}

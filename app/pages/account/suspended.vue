@@ -3,11 +3,7 @@ definePageMeta({ layout: 'account-status' })
 useSeoMeta({ title: 'Store paused · Koko Market for Business' })
 
 const { account } = useVendorAccount()
-const count = computed(() => account.value.flaggedOrderCount)
-const reason = computed(() =>
-  account.value.reason
-  || `${count.value} orders were marked delivered but customers reported they didn't arrive. Our team will call you.`,
-)
+const reason = computed(() => account.value.reason || 'Our team will call you to explain and help you get going again.')
 </script>
 
 <template>
@@ -26,14 +22,6 @@ const reason = computed(() =>
       <template #actions>
         <BaseButton to="/support">
           Contact support
-        </BaseButton>
-        <!-- TODO: link to the filtered orders list once the dashboard exists. -->
-        <BaseButton
-          v-if="count"
-          variant="secondary"
-          to="/orders"
-        >
-          See the {{ count }} orders
         </BaseButton>
       </template>
     </AccountPanel>
